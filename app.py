@@ -187,6 +187,21 @@ def save_sets(sets: list = Body(...)):
     return {"ok": True}
 
 
+@app.post("/api/sets/import")
+def import_set(payload: dict = Body(...)):
+    if payload.get("type") != "nchart-set" or not isinstance(payload.get("charts"), list):
+        raise HTTPException(400, "Not a Number Chart set file")
+    ids = []
+    for chart in payload["charts"]:
+        ids.append(import_chart(dict(chart))["id"])
+    s = {"id": f"set{int(time.time() * 1000) % 10**10}", "name": payload.get("name") or "Imported set",
+         "charts": ids}
+    sets = _read_sets()
+    sets.append(s)
+    SETS.write_text(json.dumps(sets, indent=2))
+    return s
+
+
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
 
 if __name__ == "__main__":

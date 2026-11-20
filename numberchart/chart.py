@@ -140,15 +140,31 @@ def blank_chart(title: str, key: dict, beats_per_bar: int = 4, tempo: float = 0)
 
 
 def render_text(chart: dict, letters: bool = False) -> str:
-    key = chart["key"]
     fmt = chord_letter if letters else chord_number
 
-    def bar_str(bar):
+    def bar_str(bar, key):
         parts = [fmt(c, key) for c in bar["chords"]]
-        if not parts:
-            return "·"
-        return parts[0] if len(parts) == 1 else "(" + " ".join(parts) + ")"
+        core = "·" if not parts else parts[0] if len(parts) == 1 else "(" + " ".join(parts) + ")"
+        m = bar.get("marks") or {}
+        if m.get("ts"):
+            core = f"[{m['ts']}]" + core
+        if m.get("ending"):
+            core = f"{m['ending']}." + core
+        if m.get("repStart"):
+            core = "|:" + core
+        if m.get("repEnd"):
+            core += ":|" + (f"x{m['repEnd']}" if m["repEnd"] > 2 else "")
+        if m.get("fermata"):
+            core += "(ferm)"
+        if m.get("stop"):
+            core += "(stop)"
+        if m.get("dyn"):
+            core += f"({m['dyn']})"
+        if m.get("text"):
+            core += f' "{m["text"]}"'
+        return core
 
+    key = chart["key"]
     out = [chart["title"],
            f"Key: {key_name(key)}   Tempo: {round(chart['tempo'])}   "
            f"{chart['beats_per_bar']}/4", ""]
@@ -158,10 +174,15 @@ def render_text(chart: dict, letters: bool = False) -> str:
     form = []
     while i < len(lines):
         ln = lines[i]
-        text = "  ".join(f"{bar_str(b):<8}" for b in ln["bars"]).rstrip()
+        if ln.get("key"):
+            key = ln["key"]
+            out.append(f"-> Key of {key_name(key)}")
+        sig = [bar_str(b, key) for b in ln["bars"]]
+        text = "  ".join(f"{s:<8}" for s in sig).rstrip()
         reps = 1
         while i + reps < len(lines) and lines[i + reps]["label"] == ln["label"] and \
-                [bar_str(b) for b in lines[i + reps]["bars"]] == [bar_str(b) for b in ln["bars"]]:
+                not lines[i + reps].get("key") and \
+                [bar_str(b, key) for b in lines[i + reps]["bars"]] == sig:
             reps += 1
         name = chart["sections"].get(ln["label"], ln["label"])
         if ln["label"] != prev_label:

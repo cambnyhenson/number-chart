@@ -114,6 +114,38 @@ body.dark .sec-tag { color: var(--paper); }
 .sheet-notes { margin-top: 10px; white-space: pre-wrap; font-size: 15px; }
 .edit-tools { display: flex; gap: 12px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
 
+.ch sup.q { font-size: .52em; font-weight: 800; vertical-align: .72em; line-height: 0; margin-left: .03em; letter-spacing: -.01em; }
+
+/* ---------- bar markings ---------- */
+.line:has(.has-top) { padding-top: calc(var(--fs) * .55); }
+.line:has(.has-bottom) { padding-bottom: calc(var(--fs) * .45); }
+.rep-sign { font-weight: 900; font-size: .8em; margin: 0 .06em; letter-spacing: -.05em; }
+.rep-times { font-size: .42em; font-weight: 800; vertical-align: super; margin-left: .05em; }
+.bar.ending::before { content: ""; position: absolute; left: 1px; right: 4px; top: calc(var(--fs) * -.42);
+  height: .45em; border-top: .07em solid currentColor; border-left: .07em solid currentColor; }
+.end-label { position: absolute; top: calc(var(--fs) * -.4); left: .3em; font-size: .4em; font-weight: 850; }
+.cue { position: absolute; top: calc(var(--fs) * -.48); right: .15em; font-size: .4em; font-style: italic; font-weight: 700;
+  color: var(--accent); white-space: nowrap; letter-spacing: 0; }
+.bar.ending .cue { right: .15em; }
+.fermata { position: absolute; top: calc(var(--fs) * -.3); left: 1.1em; width: .7em; height: .38em;
+  border: .07em solid currentColor; border-bottom: 0; border-radius: .7em .7em 0 0; }
+.fermata::after { content: ""; position: absolute; left: 50%; bottom: .03em; width: .13em; height: .13em; border-radius: 50%;
+  background: currentColor; transform: translateX(-50%); }
+.ts { display: inline-block; font-size: .4em; font-weight: 850; vertical-align: super; margin-right: .2em; padding: 0 .25em;
+  border: .1em solid currentColor; border-radius: .3em; letter-spacing: 0; }
+.stop { display: inline-block; font-size: .34em; font-weight: 900; text-transform: uppercase; letter-spacing: .06em;
+  vertical-align: middle; margin-left: .35em; padding: .05em .35em; border: .12em solid currentColor; border-radius: .3em; }
+.dyn { position: absolute; left: .25em; bottom: calc(var(--fs) * -.38); display: flex; align-items: center; gap: .25em;
+  font-size: .44em; letter-spacing: 0; }
+.dyn i { font-family: Georgia, "Times New Roman", serif; font-weight: 800; }
+.hairpin { width: 2.4em; height: .7em; stroke: currentColor; stroke-width: 1.6; fill: none; }
+.keychange { font-weight: 850; color: var(--accent); font-size: calc(var(--fs) * .5); margin: 8px 0 0; }
+.tools { display: grid; gap: 14px; }
+.tgroup { display: grid; gap: 7px; }
+.tg-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.chipbtn.ital { font-family: Georgia, serif; font-style: italic; font-weight: 800; }
+.chipbtn.disabled { opacity: .35; pointer-events: none; }
+
 /* ---------- keypad ---------- */
 .keypad { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--chrome); color: var(--chrome-ink);
   padding: 8px 8px calc(env(safe-area-inset-bottom) + 8px); box-shadow: 0 -10px 30px rgba(0,0,0,.25); }

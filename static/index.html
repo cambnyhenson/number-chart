@@ -28,7 +28,7 @@
     <ul id="chartList" class="list"></ul>
     <div class="list-actions">
       <button id="blankBtn">+ Blank chart</button>
-      <label class="btnlike">Import file<input id="importFile" type="file" accept=".json,.nchart,application/json" hidden></label>
+      <label class="btnlike">Import chart or set<input id="importFile" type="file" accept=".json,.nchart,application/json" hidden></label>
     </div>
   </div>
   <div id="setsTab" class="tab" hidden>
@@ -47,6 +47,7 @@
   <ol id="setCharts" class="list numbered"></ol>
   <div class="list-actions">
     <button id="setAddBtn">+ Add charts</button>
+    <button id="setShareBtn">Share set</button>
     <button id="setPlayBtn" class="primary">▶ Play set</button>
   </div>
 </section>
@@ -158,6 +159,12 @@
   <div class="chips" id="secPresets"></div>
   <label>Custom name <input id="secCustom" placeholder="e.g. Pre-Chorus 2"></label>
   <div class="actions"><button data-close>Cancel</button><button id="secSave" class="primary">Save</button></div>
+</dialog>
+
+<dialog id="barDlg" class="sheet-dlg">
+  <h3 id="barTitle">Bar</h3>
+  <div id="barBody" class="tools"></div>
+  <div class="actions"><button data-close class="primary">Done</button></div>
 </dialog>
 
 <dialog id="pickDlg" class="sheet-dlg">

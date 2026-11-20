@@ -29,10 +29,23 @@ those names are a guess, and you can rename them.
 - Tap a section name to rename every instance of it
 - Tap a line's letter chip to copy the line or the whole section, paste, duplicate, insert, move to another section, delete, or play from there
 
+**Bar tools.** ⋯ on the keypad opens tools for the selected bar:
+- **Chord types** beyond the keypad: 6, -6, 9, -9, maj9, add9, 11, 13, sus2, 7sus, +, ø, °7, 7b9, 7#9, 7alt.
+  Extensions display raised (5¹³), and you can type them directly too (`5alt`, `2-9`, `G13`).
+- **Repeats & endings**: ‖: start, :‖ end (x2/x3/x4), and 1st, 2nd and 3rd ending brackets
+- **Hits**: fermata, stop, diamond, push
+- **Odd bars**: 2/4, 3/4, 5/4, 6/8, 7/8
+- **Dynamics**: pp through ff, crescendo and decrescendo hairpins
+- **Cue text** over the bar ("Band out", "Drums only", "Big ending", or your own)
+- **Copy / paste** a single bar
+- **Key change** starting at that line. Chords keep their sound and numbers are counted in the new
+  key from there on. Transpose moves every key change along with the chart.
+
 **Sets.** Build a set list, reorder it, then **▶ Play set**. Swipe or tap ‹ › to move between songs.
 
-**Sharing.** The ⋯ menu has **Share file**, which exports a `.nchart.json` your bandmates import
-with **Import file**, plus **Print / PDF**.
+**Sharing.** The chart ⋯ menu has **Share file**, which exports a `.nchart.json`. **Share set**, on a set's
+page, sends the whole set list and every chart in it as one file. Bandmates load either with
+**Import chart or set**. **Print / PDF** is in the chart menu too.
 
 **Blank charts.** Write a chart from scratch with the keypad, with no audio needed.
 

@@ -82,7 +82,7 @@ async function route() {
     return openChart(parts[1]);
   }
   if (parts[0] === "set" && parts[1]) {
-    S.sets = await api("/api/sets");
+    [S.sets, S.charts] = await Promise.all([api("/api/sets"), api("/api/charts")]);
     S.set = S.sets.find(s => s.id === parts[1]) || null;
     if (!S.set) return go("#/");
     if (parts[2] !== undefined) {
@@ -245,10 +245,14 @@ $("#keySel").onchange = e => {
   renderChart(); save();
 };
 function transpose(n) {
-  S.chart.key.tonic = mod12(S.chart.key.tonic + n);
-  for (const ln of S.chart.lines) for (const b of ln.bars) for (const c of b.chords) {
-    if (c.root !== null) c.root = mod12(c.root + n);
-    if (c.bass !== null && c.bass !== undefined) c.bass = mod12(c.bass + n);
+  const shift = k => { if (k) k.tonic = mod12(k.tonic + n); };
+  shift(S.chart.key);
+  for (const ln of S.chart.lines) {
+    shift(ln.key);
+    for (const b of ln.bars) for (const c of b.chords) {
+      if (c.root !== null) c.root = mod12(c.root + n);
+      if (c.bass !== null && c.bass !== undefined) c.bass = mod12(c.bass + n);
+    }
   }
   fillKeySelect($("#keySel"), S.chart.key); renderChart(); save();
 }
@@ -260,20 +264,50 @@ $("#editBtn").onclick = () => { S.editing = !S.editing; S.sel = null; renderChar
 
 // ---------------- rendering ----------------
 const secName = lab => S.chart.sections[lab] ?? lab;
-const barText = bar => bar.chords.map(c => chordText(c, S.chart.key, prefs.mode)).join(" ");
+// Key in force at a line (mid-song key changes live on the line where they start).
+function keyAt(li) {
+  for (let i = li; i >= 0; i--) if (S.chart.lines[i]?.key) return S.chart.lines[i].key;
+  return S.chart.key;
+}
+const barText = (bar, li) => bar.chords.map(c => chordText(c, keyAt(li), prefs.mode)).join(" ");
+const barSig = (bar, li) => barText(bar, li) + JSON.stringify(bar.marks || {});
 
-function chordEl(c) {
+function chordEl(c, key) {
+  const p = chordParts(c, key, prefs.mode);
   return h("span", {class: "ch" + (c.mark ? " " + c.mark : "") + (c.root === null ? " nc" : "")},
-    h("span", {class: "core", text: chordCore(c, S.chart.key, prefs.mode)}));
+    h("span", {class: "core"}, p.root + p.inl, p.sup ? h("sup", {class: "q", text: p.sup}) : null, p.bass));
+}
+
+function hairpin(kind) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 60 12"); svg.setAttribute("class", "hairpin");
+  const p = document.createElementNS(ns, "path");
+  p.setAttribute("d", kind === "<" ? "M58 1 L2 6 L58 11" : "M2 1 L58 6 L2 11");
+  svg.append(p);
+  return svg;
 }
 
 function barEl(bar, li, bi) {
+  const key = keyAt(li), m = bar.marks || {};
   const isSel = S.sel && S.sel.li === li && S.sel.bi === bi;
   const inner = !bar.chords.length ? [h("span", {class: "ch empty"}, S.editing ? "·" : "")]
-    : bar.chords.length === 1 ? [chordEl(bar.chords[0])]
-    : [h("span", {class: "split"}, bar.chords.map(chordEl))];
-  return h("div", {class: "bar" + (isSel ? " sel" : "") + (isSel && S.bad ? " bad" : ""),
-    "data-bi": bi, onclick: S.editing ? () => selectBar(li, bi) : null}, inner);
+    : bar.chords.length === 1 ? [chordEl(bar.chords[0], key)]
+    : [h("span", {class: "split"}, bar.chords.map(c => chordEl(c, key)))];
+  const cls = ["bar", isSel && "sel", isSel && S.bad && "bad", m.repStart && "rep-start", m.repEnd && "rep-end",
+               m.ending && "ending", (m.ending || m.text || m.fermata) && "has-top",
+               (m.dyn || m.hair) && "has-bottom"].filter(Boolean).join(" ");
+  return h("div", {class: cls, "data-bi": bi, onclick: S.editing ? () => selectBar(li, bi) : null},
+    m.ending ? h("span", {class: "end-label", text: m.ending + "."}) : null,
+    m.text ? h("span", {class: "cue", text: m.text}) : null,
+    m.fermata ? h("span", {class: "fermata"}) : null,
+    m.repStart ? h("span", {class: "rep-sign", text: "‖:"}) : null,
+    m.ts ? h("span", {class: "ts", text: m.ts}) : null,
+    ...inner,
+    m.repEnd ? h("span", {class: "rep-sign", text: ":‖"}) : null,
+    m.repEnd > 2 ? h("span", {class: "rep-times", text: `x${m.repEnd}`}) : null,
+    m.stop ? h("span", {class: "stop", text: "stop"}) : null,
+    (m.dyn || m.hair) ? h("span", {class: "dyn"}, m.dyn ? h("i", {text: m.dyn}) : null, m.hair ? hairpin(m.hair) : null) : null);
 }
 
 function renderChart() {
@@ -295,26 +329,27 @@ function renderChart() {
     h("div", {}, h("div", {class: "st", text: c.title}), c.artist ? h("div", {class: "sa", text: c.artist}) : null),
     h("div", {class: "sm", text: meta})));
 
-  // group consecutive lines by label into section blocks
+  // group consecutive lines by label into section blocks (a key change also starts a new block)
   const blocks = [];
   c.lines.forEach((ln, li) => {
     const last = blocks.at(-1);
-    if (last && last.label === ln.label) last.lis.push(li);
+    if (last && last.label === ln.label && !ln.key) last.lis.push(li);
     else blocks.push({label: ln.label, lis: [li]});
   });
 
   const body = h("div", {class: "blocks"});
   for (const blk of blocks) {
-    const tag = h("div", {class: "sec-tag", text: secName(blk.label),
-      onclick: S.editing ? () => sectionDialog(blk.label) : null});
-    const el = h("div", {class: "block"}, tag);
+    const first = c.lines[blk.lis[0]];
+    const el = h("div", {class: "block"},
+      first.key ? h("div", {class: "keychange", text: `Key change → ${keyName(first.key)}`}) : null,
+      h("div", {class: "sec-tag", text: secName(blk.label), onclick: S.editing ? () => sectionDialog(blk.label) : null}));
     const lis = blk.lis;
     for (let k = 0; k < lis.length;) {
       const li = lis[k], ln = c.lines[li];
       let reps = 1;
       if (!S.editing) {
-        const sig = ln.bars.map(barText).join("|");
-        while (k + reps < lis.length && c.lines[lis[k + reps]].bars.map(barText).join("|") === sig) reps++;
+        const sig = ln.bars.map(b => barSig(b, li)).join("|");
+        while (k + reps < lis.length && c.lines[lis[k + reps]].bars.map(b => barSig(b, lis[k + reps])).join("|") === sig) reps++;
       }
       const row = h("div", {class: "line", "data-from": li, "data-to": lis[k + reps - 1]},
         S.editing ? h("button", {class: "chip", title: "Line options", onclick: () => lineDialog(li)}, ln.label) : null,
@@ -329,7 +364,7 @@ function renderChart() {
 
   if (S.editing) sheet.append(h("div", {class: "edit-tools"},
     h("button", {onclick: addLineAtEnd}, "+ Line"),
-    h("span", {class: "hint"}, "Tap a bar to enter chords. Tap a section name to rename it. Tap the letter chip for line options.")));
+    h("span", {class: "hint"}, "Tap a bar to enter chords; ⋯ on the keypad has repeats, endings, dynamics and more. Tap a section name to rename it. Tap the letter chip for line options.")));
   sheet.append(h("div", {class: "form", text: "Form: " + blocks.map(b => secName(b.label)).join(" · ")}));
   if (c.notes) sheet.append(h("div", {class: "sheet-notes", text: c.notes}));
 
@@ -409,13 +444,13 @@ function addLineAtEnd() {
 const KP = {
   numbers: [["1","2","3","4","5","6","7"], ["b","#","-","7","maj7","sus","°"]],
   letters: [["C","D","E","F","G","A","B"], ["b","#","m","7","maj7","sus","dim"]],
-  shared: [["/","◇","^","＋chord","N","⌫"], ["‹","›","+bar","−bar","Done"]],
+  shared: [["/","◇","^","＋chord","N","⌫"], ["‹","›","+bar","−bar","⋯","Done"]],
 };
 const ROOT_KEYS = new Set(["1","2","3","4","5","6","7","C","D","E","F","G","A","B"]);
 
 function selectBar(li, bi) {
   S.sel = {li, bi};
-  S.buf = barText(S.chart.lines[li].bars[bi]);
+  S.buf = barText(S.chart.lines[li].bars[bi], li);
   S.fresh = true; S.bad = false;
   renderChart();
   const el = document.querySelector(`.line[data-from="${li}"] .bar[data-bi="${bi}"]`);
@@ -435,7 +470,7 @@ function renderKeypad() {
   [...KP[prefs.mode], ...KP.shared].forEach((row, ri) => {
     const r = h("div", {class: "kp-row"});
     for (const k of row) r.append(h("button", {class: "key" + (ri === 0 ? " root" : "") +
-      (["Done"].includes(k) ? " accent" : "") + (["‹","›","+bar","−bar","⌫"].includes(k) ? " nav" : ""),
+      (["Done"].includes(k) ? " accent" : "") + (["‹","›","+bar","−bar","⌫","⋯"].includes(k) ? " nav" : ""),
       onclick: () => press(k)}, k));
     grid.append(r);
   });
@@ -453,6 +488,7 @@ function press(k) {
     case "‹": return moveSel(-1);
     case "›": return moveSel(1);
     case "Done": S.sel = null; return renderChart();
+    case "⋯": return openBarTools();
     case "+bar":
       line.bars.splice(bi + 1, 0, emptyBar()); save(); return selectBar(li, bi + 1);
     case "−bar":
@@ -485,7 +521,7 @@ function applyBuf() {
   const txt = S.buf.trim();
   if (!txt) { bar.chords = []; S.bad = false; }
   else {
-    const parsed = parseBar(txt, S.chart.key, S.chart.beats_per_bar);
+    const parsed = parseBar(txt, keyAt(S.sel.li), S.chart.beats_per_bar);
     S.bad = parsed === null;
     if (parsed) bar.chords = parsed;
   }
@@ -505,6 +541,110 @@ function moveSel(d) {
     if (li > 0) { li--; bi = lines[li].bars.length - 1; } else bi = 0;
   }
   selectBar(li, bi);
+}
+
+
+// ---------------- bar tools (⋯ on the keypad) ----------------
+const LETTER_EXTRA = {"-6": "m6", "-9": "m9", "ø": "m7b5", "°7": "dim7", "7sus": "7sus4", "+": "aug"};
+const ODD_METERS = ["2/4", "3/4", "5/4", "6/8", "7/8"];
+const DYNAMICS = ["pp", "p", "mp", "mf", "f", "ff"];
+
+function curBar() { return S.chart.lines[S.sel.li].bars[S.sel.bi]; }
+function setMark(k, v) {
+  const bar = curBar();
+  const m = {...(bar.marks || {})};
+  if (v === null || v === undefined || v === false || v === "") delete m[k]; else m[k] = v;
+  if (Object.keys(m).length) bar.marks = m; else delete bar.marks;
+  save(); renderChart(); renderBarTools();
+}
+
+function openBarTools() { renderBarTools(); $("#barDlg").showModal(); }
+
+function renderBarTools() {
+  if (!S.sel) return;
+  const {li, bi} = S.sel, bar = curBar(), m = bar.marks || {}, line = S.chart.lines[li];
+  $("#barTitle").textContent = `${secName(line.label)} · bar ${bi + 1}`;
+  const body = $("#barBody"); body.innerHTML = "";
+  const chip = (label, on, fn, extra = "") => h("button", {type: "button", class: "chipbtn" + (on ? " on" : "") + extra, onclick: fn}, label);
+  const group = (title, ...kids) => h("div", {class: "tgroup"}, h("div", {class: "tg-title", text: title}), h("div", {class: "chips"}, kids));
+
+  // chord type for the last chord in the bar
+  const last = bar.chords.at(-1);
+  if (last && last.root !== null) {
+    body.append(group("Chord type (last chord in bar)",
+      chip(prefs.mode === "letters" ? "Major" : "Plain", last.quality === "maj", () => setQual("maj")),
+      ...EXTRA_QUALS.map(s => {
+        const q = QUAL_IN[s];
+        const label = prefs.mode === "letters" ? (LETTER_EXTRA[s] || s) : s;
+        return chip(label, last.quality === q, () => setQual(q));
+      })));
+  }
+
+  body.append(group("Repeats & endings",
+    chip("‖: Start repeat", m.repStart, () => setMark("repStart", !m.repStart)),
+    chip(":‖ End repeat", m.repEnd, () => setMark("repEnd", m.repEnd ? null : 2)),
+    ...(m.repEnd ? [3, 4].map(n => chip(`x${n}`, m.repEnd === n, () => setMark("repEnd", m.repEnd === n ? 2 : n))) : []),
+    ...[1, 2, 3].map(n => chip(`${n}${["st", "nd", "rd"][n - 1]} ending`, m.ending === n, () => setMark("ending", m.ending === n ? null : n)))));
+
+  body.append(group("Hits",
+    chip("𝄐 Fermata", m.fermata, () => setMark("fermata", !m.fermata)),
+    chip("Stop", m.stop, () => setMark("stop", !m.stop)),
+    chip("◇ Diamond", last?.mark === "diamond", () => setChordMark("diamond")),
+    chip("^ Push", last?.mark === "push", () => setChordMark("push"))));
+
+  body.append(group("Odd bar", ...ODD_METERS.map(t => chip(t, m.ts === t, () => setMark("ts", m.ts === t ? null : t)))));
+
+  body.append(group("Dynamics",
+    ...DYNAMICS.map(d => chip(d, m.dyn === d, () => setMark("dyn", m.dyn === d ? null : d), " ital")),
+    chip("cresc <", m.hair === "<", () => setMark("hair", m.hair === "<" ? null : "<")),
+    chip("decresc >", m.hair === ">", () => setMark("hair", m.hair === ">" ? null : ">"))));
+
+  const cue = h("input", {value: m.text || "", placeholder: "e.g. Drums only, Band out, Big ending"});
+  cue.onchange = () => setMark("text", cue.value.trim());
+  body.append(h("div", {class: "tgroup"}, h("div", {class: "tg-title", text: "Cue text"}), cue,
+    h("div", {class: "chips"}, ["Band out", "Drums only", "Build", "Big ending", "Hold", "Vamp"].map(t =>
+      chip(t, m.text === t, () => setMark("text", m.text === t ? null : t))))));
+
+  body.append(group("Copy & paste",
+    chip("Copy bar", false, () => { S.barClip = structuredClone(bar); toast("Bar copied"); renderBarTools(); }),
+    chip("Paste over", false, () => { pasteBar(false); }, S.barClip ? "" : " disabled"),
+    chip("Paste after", false, () => { pasteBar(true); }, S.barClip ? "" : " disabled")));
+
+  const ks = h("select", {});
+  ks.add(new Option("No key change", ""));
+  for (const mo of ["major", "minor"]) for (let t = 0; t < 12; t++) ks.add(new Option(keyName({tonic: t, mode: mo}), `${t}:${mo}`));
+  ks.value = line.key ? `${line.key.tonic}:${line.key.mode}` : "";
+  ks.onchange = () => {
+    if (!ks.value) delete line.key;
+    else { const [t, mo] = ks.value.split(":"); line.key = {tonic: +t, mode: mo}; }
+    save(); S.buf = barText(curBar(), li); renderChart(); renderBarTools();
+  };
+  body.append(h("div", {class: "tgroup"}, h("div", {class: "tg-title", text: "Key change starting at this line"}), ks,
+    h("p", {class: "hint", text: "Chords keep their sound; numbers from this line on are counted in the new key."})));
+}
+
+function setQual(q) {
+  const last = curBar().chords.at(-1);
+  if (!last) return;
+  last.quality = q;
+  S.buf = barText(curBar(), S.sel.li);
+  save(); renderChart(); renderBarTools();
+}
+function setChordMark(mk) {
+  const last = curBar().chords.at(-1);
+  if (!last) return;
+  last.mark = last.mark === mk ? null : mk;
+  S.buf = barText(curBar(), S.sel.li);
+  save(); renderChart(); renderBarTools();
+}
+function pasteBar(after) {
+  if (!S.barClip) return;
+  const {li, bi} = S.sel, bars = S.chart.lines[li].bars;
+  const copy = structuredClone(S.barClip); copy.t = null;
+  if (after) { bars.splice(bi + 1, 0, copy); S.sel = {li, bi: bi + 1}; }
+  else { copy.t = bars[bi].t; bars[bi] = copy; }
+  S.buf = barText(curBar(), li);
+  save(); renderChart(); renderBarTools();
 }
 
 // hardware keyboard while editing
@@ -569,13 +709,7 @@ $("#menuDlg").addEventListener("close", () => renderChart());
 $("#mPrint").onclick = () => { $("#menuDlg").close(); S.editing = false; S.sel = null; renderChart(); setTimeout(() => window.print(), 80); };
 $("#mExport").onclick = async () => {
   const body = {...S.chart}; delete body.id; delete body.has_audio;
-  const name = (S.chart.title || "chart").replace(/[^\w\- ]+/g, "") + ".nchart.json";
-  const file = new File([JSON.stringify(body, null, 2)], name, {type: "application/json"});
-  if (navigator.canShare?.({files: [file]})) {
-    try { await navigator.share({files: [file], title: S.chart.title}); return; } catch {}
-  }
-  const a = h("a", {href: URL.createObjectURL(file), download: name});
-  document.body.append(a); a.click(); a.remove();
+  await shareFile(body, (S.chart.title || "chart") + ".nchart.json");
 };
 $("#mAddSet").onclick = async () => {
   $("#menuDlg").close();
@@ -657,10 +791,32 @@ $("#blankForm").onsubmit = async e => {
 $("#importFile").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
-    const res = await api("/api/charts/import", {method: "POST", json: JSON.parse(await f.text())});
-    go(`#/chart/${res.id}`); toast("Imported");
+    const data = JSON.parse(await f.text());
+    if (data.type === "nchart-set") {
+      const s = await api("/api/sets/import", {method: "POST", json: data});
+      toast(`Imported set "${s.name}" (${s.charts.length} charts)`);
+      go(`#/set/${s.id}`);
+    } else {
+      const res = await api("/api/charts/import", {method: "POST", json: data});
+      go(`#/chart/${res.id}`); toast("Imported");
+    }
   } catch (err) { toast("Couldn't import: " + err.message); }
   e.target.value = "";
+};
+
+async function shareFile(obj, name) {
+  const file = new File([JSON.stringify(obj, null, 2)], name.replace(/[^\w\- .]+/g, ""), {type: "application/json"});
+  if (navigator.canShare?.({files: [file]})) {
+    try { await navigator.share({files: [file], title: name}); return; } catch {}
+  }
+  const a = h("a", {href: URL.createObjectURL(file), download: file.name});
+  document.body.append(a); a.click(); a.remove();
+}
+
+$("#setShareBtn").onclick = async () => {
+  const charts = await Promise.all(S.set.charts.map(id => api(`/api/charts/${id}`)));
+  for (const c of charts) { delete c.id; delete c.has_audio; }
+  await shareFile({type: "nchart-set", version: 1, name: S.set.name, charts}, `${S.set.name}.nset.json`);
 };
 
 // ---------------- dialogs: close buttons + backdrop ----------------
