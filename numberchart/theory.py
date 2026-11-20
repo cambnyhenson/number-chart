@@ -1,0 +1,73 @@
+"""Music theory helpers: chord vocabulary, key spelling, Nashville numbers.
+
+Chords are stored as absolute pitch classes (0=C ... 11=B) so a chart can be
+re-keyed or transposed without losing anything. Numbers are computed at render
+time relative to the chart's key, always against the major scale of the tonic
+(so in A minor charted as 1-, C is b3 and G is b7 -- standard Nashville practice).
+"""
+
+SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+
+# Major-key tonics that are spelled with flats.
+FLAT_MAJOR_TONICS = {5, 10, 3, 8, 1, 6}  # F Bb Eb Ab Db Gb
+
+# quality -> (intervals, number suffix, letter suffix, prior weight)
+QUALITIES = {
+    "maj":  ([0, 4, 7],      "",     "",     1.00),
+    "min":  ([0, 3, 7],      "-",    "m",    1.00),
+    "7":    ([0, 4, 7, 10],  "7",    "7",    0.55),
+    "m7":   ([0, 3, 7, 10],  "-7",   "m7",   0.45),
+    "maj7": ([0, 4, 7, 11],  "maj7", "maj7", 0.35),
+    "sus4": ([0, 5, 7],      "sus",  "sus4", 0.30),
+    "dim":  ([0, 3, 6],      "°",    "dim",  0.20),
+}
+QUALITY_LIST = list(QUALITIES.keys())
+
+DEGREE = {0: "1", 1: "b2", 2: "2", 3: "b3", 4: "3", 5: "4",
+          6: "#4", 7: "5", 8: "b6", 9: "6", 10: "b7", 11: "7"}
+
+# Diatonic chords of a major key: interval from tonic -> allowed qualities
+DIATONIC_MAJOR = {
+    0: {"maj", "maj7", "sus4"}, 2: {"min", "m7"}, 4: {"min", "m7"},
+    5: {"maj", "maj7"}, 7: {"maj", "7", "sus4"}, 9: {"min", "m7"},
+    11: {"dim"},
+}
+
+
+def key_uses_flats(tonic: int, mode: str) -> bool:
+    major_tonic = tonic if mode == "major" else (tonic + 3) % 12
+    return major_tonic in FLAT_MAJOR_TONICS
+
+
+def note_name(pc: int, flats: bool) -> str:
+    return (FLAT_NAMES if flats else SHARP_NAMES)[pc % 12]
+
+
+def key_name(key: dict) -> str:
+    flats = key_uses_flats(key["tonic"], key["mode"])
+    return note_name(key["tonic"], flats) + ("m" if key["mode"] == "minor" else "")
+
+
+def chord_number(ch: dict, key: dict) -> str:
+    if ch.get("root") is None:
+        return "N"
+    t = key["tonic"]
+    s = DEGREE[(ch["root"] - t) % 12] + QUALITIES[ch["quality"]][1]
+    if ch.get("bass") is not None and ch["bass"] != ch["root"]:
+        s += "/" + DEGREE[(ch["bass"] - t) % 12]
+    return s
+
+
+def chord_letter(ch: dict, key: dict) -> str:
+    if ch.get("root") is None:
+        return "N.C."
+    flats = key_uses_flats(key["tonic"], key["mode"])
+    s = note_name(ch["root"], flats) + QUALITIES[ch["quality"]][2]
+    if ch.get("bass") is not None and ch["bass"] != ch["root"]:
+        s += "/" + note_name(ch["bass"], flats)
+    return s
+
+
+def chord_tones(root: int, quality: str) -> set:
+    return {(root + i) % 12 for i in QUALITIES[quality][0]}

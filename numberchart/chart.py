@@ -1,0 +1,117 @@
+"""Bars -> chart lines with repeat detection, and plain-text rendering."""
+from __future__ import annotations
+
+import string
+from datetime import datetime, timezone
+
+from .theory import chord_number, chord_letter, key_name
+
+
+def _bar_token(bar) -> str:
+    return "|".join(f"{c['root']}:{c['quality']}/{c['bass']}" for c in bar["chords"])
+
+
+def _similar(a, b) -> float:
+    if not a or not b:
+        return 0.0
+    n = max(len(a), len(b))
+    return sum(1 for x, y in zip(a, b) if x == y) / n
+
+
+def _cluster(phrases, threshold=0.75):
+    reps, labels = [], []
+    for ph in phrases:
+        toks = [_bar_token(b) for b in ph]
+        for i, rep in enumerate(reps):
+            if len(rep) == len(toks) and _similar(rep, toks) >= threshold:
+                labels.append(i)
+                break
+        else:
+            reps.append(toks)
+            labels.append(len(reps) - 1)
+    return labels
+
+
+def _letter(i: int) -> str:
+    letters = string.ascii_uppercase
+    return letters[i] if i < 26 else letters[i // 26 - 1] + letters[i % 26]
+
+
+def build_lines(bars, bars_per_line=4):
+    """Chunk bars into lines, choosing the offset that makes the most phrases repeat."""
+    best = None
+    for off in range(min(bars_per_line, max(1, len(bars)))):
+        phrases = ([bars[:off]] if off else []) + \
+                  [bars[i:i + bars_per_line] for i in range(off, len(bars), bars_per_line)]
+        labels = _cluster(phrases)
+        counts = {}
+        for lab in labels:
+            counts[lab] = counts.get(lab, 0) + 1
+        # reward phrases that repeat, penalize needing many distinct phrases
+        score = sum(1 for ph, lab in zip(phrases, labels)
+                    if len(ph) == bars_per_line and counts[lab] > 1) - 1.5 * len(counts)
+        if best is None or score > best[0]:
+            best = (score, phrases, labels)
+    _, phrases, labels = best
+
+    # relabel in order of first appearance: A, B, C...
+    order = {}
+    for lab in labels:
+        order.setdefault(lab, _letter(len(order)))
+    return [{"label": order[lab], "bars": ph} for ph, lab in zip(phrases, labels)]
+
+
+def make_chart(analysis: dict, title: str, source_file: str = "") -> dict:
+    lines = build_lines(analysis["bars"])
+    labels = []
+    for ln in lines:
+        if ln["label"] not in labels:
+            labels.append(ln["label"])
+    return {
+        "version": 1,
+        "title": title,
+        "artist": "",
+        "source_file": source_file,
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "key": analysis["key"],
+        "detected_key": analysis["key"],
+        "tempo": analysis["tempo"],
+        "beats_per_bar": analysis["beats_per_bar"],
+        "duration": analysis["duration"],
+        "sections": {lab: lab for lab in labels},  # label -> display name (rename to Verse etc.)
+        "lines": lines,
+        "notes": "",
+    }
+
+
+def render_text(chart: dict, letters: bool = False) -> str:
+    key = chart["key"]
+    fmt = chord_letter if letters else chord_number
+
+    def bar_str(bar):
+        parts = [fmt(c, key) for c in bar["chords"]]
+        return parts[0] if len(parts) == 1 else "(" + " ".join(parts) + ")"
+
+    out = [chart["title"],
+           f"Key: {key_name(key)}   Tempo: {round(chart['tempo'])}   "
+           f"{chart['beats_per_bar']}/4", ""]
+    lines = chart["lines"]
+    i = 0
+    prev_label = None
+    form = []
+    while i < len(lines):
+        ln = lines[i]
+        text = "  ".join(f"{bar_str(b):<8}" for b in ln["bars"]).rstrip()
+        reps = 1
+        while i + reps < len(lines) and lines[i + reps]["label"] == ln["label"] and \
+                [bar_str(b) for b in lines[i + reps]["bars"]] == [bar_str(b) for b in ln["bars"]]:
+            reps += 1
+        name = chart["sections"].get(ln["label"], ln["label"])
+        if ln["label"] != prev_label:
+            out.append(f"[{name}]")
+            form.append(name)
+        out.append(text + (f"   x{reps}" if reps > 1 else ""))
+        prev_label = ln["label"]
+        i += reps
+    out += ["", "Form: " + " ".join(form)]
+    return "\n".join(out)

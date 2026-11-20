@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Number Chart</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">Number<span>Chart</span></div>
+    <button id="newBtn" class="primary">+ New chart</button>
+  </header>
+
+  <main>
+    <aside id="library" class="no-print">
+      <div class="lib-head">Library</div>
+      <ul id="libList"></ul>
+    </aside>
+
+    <section id="workspace">
+      <div id="empty" class="empty">
+        <h2>Drop in a song, get a number chart.</h2>
+        <p>Upload an MP3, WAV, M4A or FLAC. Detection takes 20–60 seconds a song.
+          Expect to fix a few bars: click any bar and type <code>4</code>, <code>5/7</code>,
+          <code>2- 5</code>, or letters like <code>G/B</code>.</p>
+        <button class="primary" onclick="openUpload()">Upload a song</button>
+      </div>
+
+      <div id="editor" hidden>
+        <div class="toolbar no-print">
+          <input id="title" class="title-input" placeholder="Title">
+          <input id="artist" class="artist-input" placeholder="Artist">
+          <div class="tools">
+            <label>Key <select id="keySel" title="Fix the key (letters stay, numbers change)"></select></label>
+            <span class="group">
+              <button id="tDown" title="Transpose down a half step">−½</button>
+              <span class="lbl">Transpose</span>
+              <button id="tUp" title="Transpose up a half step">+½</button>
+            </span>
+            <span class="seg" id="modeSeg">
+              <button data-mode="numbers" class="on">1 4 5</button>
+              <button data-mode="letters">G C D</button>
+            </span>
+            <span class="seg" id="viewSeg">
+              <button data-view="edit" class="on">Edit</button>
+              <button data-view="chart">Chart</button>
+            </span>
+            <button id="printBtn">Print / PDF</button>
+            <button id="reBtn" title="Run detection again with different settings">Re-analyze</button>
+            <button id="delBtn" class="danger">Delete</button>
+          </div>
+          <audio id="player" controls preload="metadata"></audio>
+          <div id="saveState" class="save-state"></div>
+        </div>
+
+        <div id="chartArea"></div>
+        <textarea id="notes" class="notes" placeholder="Notes (feel, pushes, kicks, who takes the solo…)"></textarea>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="uploadDlg">
+    <form id="uploadForm" method="dialog">
+      <h3>New chart</h3>
+      <label class="file-drop" id="drop">
+        <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.aiff,.aif" required>
+        <span id="fileLabel">Choose or drop an audio file</span>
+      </label>
+      <label>Title <input id="upTitle" placeholder="(defaults to file name)"></label>
+      <div class="row">
+        <label>Time
+          <select id="upBeats"><option value="4">4/4</option><option value="3">3/4</option></select>
+        </label>
+        <label>Tempo hint <input id="upBpm" type="number" min="40" max="240" placeholder="optional"></label>
+      </div>
+      <p class="hint">Only set a tempo hint if the bars come out doubled or halved.</p>
+      <div id="upStatus" class="status"></div>
+      <div class="actions">
+        <button type="button" onclick="uploadDlg.close()">Cancel</button>
+        <button type="submit" class="primary" id="upGo">Analyze</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="reDlg">
+    <form id="reForm" method="dialog">
+      <h3>Re-analyze</h3>
+      <p class="hint">This replaces the current chart (your edits will be lost).</p>
+      <div class="row">
+        <label>Time
+          <select id="reBeats"><option value="4">4/4</option><option value="3">3/4</option></select>
+        </label>
+        <label>Tempo hint <input id="reBpm" type="number" min="40" max="240" placeholder="optional"></label>
+      </div>
+      <div id="reStatus" class="status"></div>
+      <div class="actions">
+        <button type="button" onclick="reDlg.close()">Cancel</button>
+        <button type="submit" class="primary">Re-analyze</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="theory.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
