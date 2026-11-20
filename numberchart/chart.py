@@ -61,12 +61,55 @@ def build_lines(bars, bars_per_line=4):
     return [{"label": order[lab], "bars": ph} for ph, lab in zip(phrases, labels)]
 
 
+def guess_section_names(lines) -> dict:
+    """Best guess at Intro / Verse / Chorus / Bridge / Outro from how phrases repeat.
+
+    Chorus = the phrase that comes back in the most separate places; Verse = the earliest
+    other phrase that recurs; Bridge = a one-time phrase after the first chorus.
+    It's a guess -- rename in the app."""
+    order, lines_per, runs = [], {}, {}
+    prev = None
+    for ln in lines:
+        lab = ln["label"]
+        if lab not in order:
+            order.append(lab)
+        lines_per[lab] = lines_per.get(lab, 0) + 1
+        if lab != prev:
+            runs[lab] = runs.get(lab, 0) + 1
+        prev = lab
+    names = {lab: lab for lab in order}
+    if len(lines) < 3:
+        return names
+    used = set()
+    first, last = lines[0]["label"], lines[-1]["label"]
+    if runs[first] == 1:
+        names[first] = "Intro"
+        used.add(first)
+    if runs[last] == 1 and last != first:
+        names[last] = "Outro"
+        used.add(last)
+    rest = [lab for lab in order if lab not in used]
+    if not rest:
+        return names
+    chorus = max(rest, key=lambda l: (runs[l], lines_per[l], order.index(l)))
+    if runs[chorus] < 2:
+        return names
+    names[chorus] = "Chorus"
+    verse = next((l for l in rest if l != chorus and runs[l] >= 2), None)
+    if verse:
+        names[verse] = "Verse"
+    first_chorus = next(i for i, ln in enumerate(lines) if ln["label"] == chorus)
+    for lab in rest:
+        if lab in (chorus, verse) or runs[lab] != 1:
+            continue
+        idx = next(i for i, ln in enumerate(lines) if ln["label"] == lab)
+        if idx > first_chorus and "Bridge" not in names.values():
+            names[lab] = "Bridge"
+    return names
+
+
 def make_chart(analysis: dict, title: str, source_file: str = "") -> dict:
     lines = build_lines(analysis["bars"])
-    labels = []
-    for ln in lines:
-        if ln["label"] not in labels:
-            labels.append(ln["label"])
     return {
         "version": 1,
         "title": title,
@@ -78,8 +121,20 @@ def make_chart(analysis: dict, title: str, source_file: str = "") -> dict:
         "tempo": analysis["tempo"],
         "beats_per_bar": analysis["beats_per_bar"],
         "duration": analysis["duration"],
-        "sections": {lab: lab for lab in labels},  # label -> display name (rename to Verse etc.)
+        "sections": guess_section_names(lines),  # phrase label -> display name
         "lines": lines,
+        "notes": "",
+    }
+
+
+def blank_chart(title: str, key: dict, beats_per_bar: int = 4, tempo: float = 0) -> dict:
+    empty = lambda: {"t": None, "chords": []}
+    return {
+        "version": 1, "title": title, "artist": "", "source_file": "",
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "key": key, "detected_key": None, "tempo": tempo, "beats_per_bar": beats_per_bar,
+        "duration": 0, "sections": {"A": "Intro", "B": "Verse", "C": "Chorus"},
+        "lines": [{"label": lab, "bars": [empty() for _ in range(4)]} for lab in ("A", "B", "C")],
         "notes": "",
     }
 
@@ -90,6 +145,8 @@ def render_text(chart: dict, letters: bool = False) -> str:
 
     def bar_str(bar):
         parts = [fmt(c, key) for c in bar["chords"]]
+        if not parts:
+            return "·"
         return parts[0] if len(parts) == 1 else "(" + " ".join(parts) + ")"
 
     out = [chart["title"],

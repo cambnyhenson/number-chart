@@ -8,20 +8,38 @@ It runs on your own computer. There are no accounts and no cloud, and your songs
 
 ## What it does
 
-- **Upload** MP3, WAV, FLAC, OGG, M4A/AAC (M4A needs ffmpeg, see below)
-- **Detects** key, tempo, downbeats, chords per beat (triads, 7, -7, maj7, sus, dim), slash chords
-  from the bass register, and two-chord bars
-- **Groups** bars into 4-bar lines and labels repeating phrases (A, B, C…). Rename them Verse,
-  Chorus and so on, and every matching section updates.
-- **Edit**: click any bar and type `4`, `5/7`, `2- 5`, `b7`, `1maj7`, or letters like `G/B`, `Em7`.
-  Tab moves to the next bar.
-- **Key**: fix a wrong key detection (letters stay, numbers change), or **transpose** (numbers
-  stay, letters change)
-- **Numbers / letters** toggle
-- **Playback**: the current bar lights up as the song plays, and ▶ on any line jumps there.
-  That's the fastest way to check a bar.
-- **Chart view** collapses identical repeats (`x2`, `x4`) and adds the form. **Print / PDF** gives a clean page.
-- Charts are saved as plain JSON in `library/`, so you can back up the folder or put it in Dropbox
+**✦ Auto Chart.** Pick an MP3, WAV, FLAC, OGG or M4A (M4A needs ffmpeg). It detects the key, tempo,
+downbeats, chords (triads, 7, -7, maj7, sus, dim), slash chords from the bass register, two-chord
+bars, and repeating phrases. It names the sections itself (Intro / Verse / Chorus / Bridge / Outro);
+those names are a guess, and you can rename them.
+
+**Chart view (performance mode).** Tap Edit to change anything; otherwise the chart can't be edited by accident.
+- Repeats collapse to `x2` / `x4`, with the form line at the bottom
+- **Aa** menu: text size, 1 or 2 columns, underlined or boxed split bars, dark mode for the stage,
+  transpose, and "follow audio", which auto-scrolls and highlights the bar that's playing
+- Numbers / letters toggle, and a Key picker to fix a wrong key (letters stay, numbers change)
+
+**Edit mode** has a number keypad:
+- Tap a bar, then tap `4`. Tap `›` for the next bar. Typing a number replaces the bar; quality
+  keys (`-`, `7`, `maj7`, `sus`, `°`) add to it, so tapping `6` then `-` gives `6-`.
+- `/` for slash chords, `＋chord` for a split bar (`2- 5`), `◇` for a diamond (hit and hold),
+  `^` for a push, `N` for no chord, `+bar` / `−bar`
+- Switch to letters and the keypad shows C D E F G A B
+- A hardware keyboard works too: type `5/7`, Enter for the next bar
+- Tap a section name to rename every instance of it
+- Tap a line's letter chip to copy the line or the whole section, paste, duplicate, insert, move to another section, delete, or play from there
+
+**Sets.** Build a set list, reorder it, then **▶ Play set**. Swipe or tap ‹ › to move between songs.
+
+**Sharing.** The ⋯ menu has **Share file**, which exports a `.nchart.json` your bandmates import
+with **Import file**, plus **Print / PDF**.
+
+**Blank charts.** Write a chart from scratch with the keypad, with no audio needed.
+
+**Install on your phone.** Open it in Chrome on your phone, then use ⋮ → **Add to Home screen**. It gets
+its own icon and opens full screen.
+
+Charts are saved as plain JSON in `library/`, so you can back up the folder or put it in Dropbox.
 
 ## Be realistic about accuracy
 

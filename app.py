@@ -1,7 +1,7 @@
-"""Local web app: upload audio, get a number chart, fix it, print it.
+"""Local web app: Auto Chart an audio file, edit it, play it from a set list.
 
 Run:  python app.py      then open http://localhost:8765
-Charts and audio live in ./library/<id>/ (chart.json + the audio file).
+Charts live in ./library/<id>/ (chart.json + optional audio); set lists in ./library/sets.json.
 """
 from __future__ import annotations
 
@@ -12,15 +12,17 @@ import shutil
 import time
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from numberchart import analyze, make_chart
+from numberchart.chart import blank_chart
 
 ROOT = Path(__file__).parent
 LIB = Path(os.environ.get("NUMBERCHART_LIBRARY", ROOT / "library"))
 LIB.mkdir(parents=True, exist_ok=True)
+SETS = LIB / "sets.json"
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".aif", ".aiff", ".wma", ".opus"}
 
 app = FastAPI(title="Number Chart")
@@ -42,29 +44,44 @@ def _audio(d: Path) -> Path | None:
     return None
 
 
+def _new_dir(title: str) -> tuple[str, Path]:
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "song"
+    chart_id = f"{slug}-{int(time.time() * 1000) % 10**10}"
+    d = LIB / chart_id
+    d.mkdir(parents=True)
+    return chart_id, d
+
+
+def _write(d: Path, chart: dict):
+    tmp = d / "chart.json.tmp"
+    tmp.write_text(json.dumps(chart, indent=2))
+    tmp.replace(d / "chart.json")
+
+
+def _out(chart_id: str, d: Path, chart: dict) -> dict:
+    return {"id": chart_id, "has_audio": _audio(d) is not None, **chart}
+
+
+# ---------- charts ----------
 @app.get("/api/charts")
 def list_charts():
     out = []
-    for d in sorted(LIB.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
-        f = d / "chart.json"
-        if f.exists():
-            c = json.loads(f.read_text())
-            out.append({"id": d.name, "title": c["title"], "artist": c.get("artist", ""),
-                        "key": c["key"], "created": c.get("created")})
+    dirs = [d for d in LIB.iterdir() if (d / "chart.json").exists()]
+    for d in sorted(dirs, key=lambda p: (p / "chart.json").stat().st_mtime, reverse=True):
+        c = json.loads((d / "chart.json").read_text())
+        out.append({"id": d.name, "title": c["title"], "artist": c.get("artist", ""),
+                    "key": c["key"], "created": c.get("created")})
     return out
 
 
 @app.post("/api/charts")
-def create_chart(file: UploadFile = File(...), title: str = Form(""),
-                 beats: int = Form(4), bpm: float | None = Form(None)):
+def auto_chart(file: UploadFile = File(...), title: str = Form(""),
+               beats: int = Form(4), bpm: float | None = Form(None)):
     ext = Path(file.filename or "").suffix.lower()
     if ext not in AUDIO_EXT:
         raise HTTPException(400, f"Unsupported file type {ext or '(none)'}")
     title = title.strip() or Path(file.filename).stem
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "song"
-    chart_id = f"{slug}-{int(time.time())}"
-    d = LIB / chart_id
-    d.mkdir(parents=True)
+    chart_id, d = _new_dir(title)
     audio_path = d / f"audio{ext}"
     with audio_path.open("wb") as fh:
         shutil.copyfileobj(file.file, fh)
@@ -74,8 +91,30 @@ def create_chart(file: UploadFile = File(...), title: str = Form(""),
         shutil.rmtree(d, ignore_errors=True)
         raise HTTPException(422, f"Analysis failed: {e}")
     chart = make_chart(res, title, file.filename or "")
-    (d / "chart.json").write_text(json.dumps(chart, indent=2))
-    return {"id": chart_id, **chart}
+    _write(d, chart)
+    return _out(chart_id, d, chart)
+
+
+@app.post("/api/charts/blank")
+def new_blank(payload: dict = Body(...)):
+    title = (payload.get("title") or "Untitled").strip()
+    key = payload.get("key") or {"tonic": 0, "mode": "major"}
+    chart = blank_chart(title, key, int(payload.get("beats", 4)), float(payload.get("tempo") or 0))
+    chart_id, d = _new_dir(title)
+    _write(d, chart)
+    return _out(chart_id, d, chart)
+
+
+@app.post("/api/charts/import")
+def import_chart(chart: dict = Body(...)):
+    chart.pop("id", None)
+    chart.pop("has_audio", None)
+    for k in ("title", "key", "lines", "sections"):
+        if k not in chart:
+            raise HTTPException(400, f"Not a Number Chart file (missing {k})")
+    chart_id, d = _new_dir(chart["title"])
+    _write(d, chart)
+    return _out(chart_id, d, chart)
 
 
 @app.post("/api/charts/{chart_id}/reanalyze")
@@ -84,35 +123,40 @@ def reanalyze(chart_id: str, beats: int = Form(4), bpm: float | None = Form(None
     old = json.loads((d / "chart.json").read_text())
     audio = _audio(d)
     if not audio:
-        raise HTTPException(404, "audio missing")
+        raise HTTPException(404, "This chart has no audio to analyze")
     res = analyze(str(audio), beats_per_bar=beats, bpm_hint=bpm or None)
     chart = make_chart(res, old["title"], old.get("source_file", ""))
     chart["artist"] = old.get("artist", "")
     chart["notes"] = old.get("notes", "")
-    (d / "chart.json").write_text(json.dumps(chart, indent=2))
-    return {"id": chart_id, **chart}
+    _write(d, chart)
+    return _out(chart_id, d, chart)
 
 
 @app.get("/api/charts/{chart_id}")
 def get_chart(chart_id: str):
     d = _dir(chart_id)
-    return {"id": chart_id, **json.loads((d / "chart.json").read_text())}
+    return _out(chart_id, d, json.loads((d / "chart.json").read_text()))
 
 
 @app.put("/api/charts/{chart_id}")
-def save_chart(chart_id: str, chart: dict):
+def save_chart(chart_id: str, chart: dict = Body(...)):
     d = _dir(chart_id)
     chart.pop("id", None)
+    chart.pop("has_audio", None)
     for k in ("title", "key", "lines", "sections"):
         if k not in chart:
             raise HTTPException(400, f"missing {k}")
-    (d / "chart.json").write_text(json.dumps(chart, indent=2))
+    _write(d, chart)
     return {"ok": True}
 
 
 @app.delete("/api/charts/{chart_id}")
 def delete_chart(chart_id: str):
     shutil.rmtree(_dir(chart_id))
+    sets = _read_sets()
+    for s in sets:
+        s["charts"] = [c for c in s["charts"] if c != chart_id]
+    SETS.write_text(json.dumps(sets, indent=2))
     return {"ok": True}
 
 
@@ -122,6 +166,25 @@ def get_audio(chart_id: str):
     if not a:
         raise HTTPException(404, "audio missing")
     return FileResponse(a)
+
+
+# ---------- set lists ----------
+def _read_sets() -> list:
+    return json.loads(SETS.read_text()) if SETS.exists() else []
+
+
+@app.get("/api/sets")
+def get_sets():
+    return _read_sets()
+
+
+@app.put("/api/sets")
+def save_sets(sets: list = Body(...)):
+    for s in sets:
+        if not isinstance(s, dict) or "id" not in s or "name" not in s or "charts" not in s:
+            raise HTTPException(400, "bad set")
+    SETS.write_text(json.dumps(sets, indent=2))
+    return {"ok": True}
 
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")

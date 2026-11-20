@@ -22,7 +22,10 @@ const usesFlats = key => FLAT_MAJOR_TONICS.has(key.mode === "major" ? key.tonic 
 const noteName = (pc, flats) => (flats ? FLAT : SHARP)[mod12(pc)];
 const keyName = key => noteName(key.tonic, usesFlats(key)) + (key.mode === "minor" ? "m" : "");
 
-function chordText(ch, key, mode) {
+const MARK = {diamond: "◇", push: "^"};
+
+// Plain chord text without marks.
+function chordCore(ch, key, mode) {
   if (ch.root === null || ch.root === undefined) return mode === "letters" ? "N.C." : "N";
   const slash = ch.bass !== null && ch.bass !== undefined && ch.bass !== ch.root;
   if (mode === "letters") {
@@ -33,24 +36,32 @@ function chordText(ch, key, mode) {
          (slash ? "/" + DEG[mod12(ch.bass - key.tonic)] : "");
 }
 
+// Editable text: marks as prefixes (◇4, ^5).
+function chordText(ch, key, mode) {
+  return (MARK[ch.mark] || "") + chordCore(ch, key, mode);
+}
+
 const NUM_RE = /^([b#]?)([1-7])(maj7|-7|m7|sus4|sus|dim|°|-|m|7)?(?:\/([b#]?)([1-7]))?$/;
 const LET_RE = /^([A-G])([#b]?)(maj7|m7|-7|sus4|sus|dim|°|m|-|7)?(?:\/([A-G])([#b]?))?$/;
 const acc = a => a === "#" ? 1 : a === "b" ? -1 : 0;
 
 // Parse one chord token ("4", "5/7", "2-", "b7", "G/B", "Em7", "N") into absolute pitch classes.
 function parseChord(tok, key) {
-  if (/^(n|nc|n\.c\.)$/i.test(tok)) return {root: null, quality: "maj", bass: null};
+  let mark = null;
+  if (/^[◇<]/.test(tok)) { mark = "diamond"; tok = tok.replace(/^[◇<]/, "").replace(/>$/, ""); }
+  else if (/^[\^>]/.test(tok)) { mark = "push"; tok = tok.slice(1); }
+  if (/^(n|nc|n\.c\.)$/i.test(tok)) return {root: null, quality: "maj", bass: null, mark: null};
   let m = tok.match(NUM_RE);
   if (m) {
     const root = mod12(key.tonic + DEG_SEMI[m[2]] + acc(m[1]));
     const bass = m[5] ? mod12(key.tonic + DEG_SEMI[m[5]] + acc(m[4])) : null;
-    return {root, quality: QUAL_IN[m[3] || ""], bass};
+    return {root, quality: QUAL_IN[m[3] || ""], bass, mark};
   }
   m = tok.match(LET_RE);
   if (m) {
     const root = mod12(LETTER_PC[m[1]] + acc(m[2]));
     const bass = m[4] ? mod12(LETTER_PC[m[4]] + acc(m[5])) : null;
-    return {root, quality: QUAL_IN[m[3] || ""], bass};
+    return {root, quality: QUAL_IN[m[3] || ""], bass, mark};
   }
   return null;
 }

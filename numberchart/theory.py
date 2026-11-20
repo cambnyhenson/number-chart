@@ -49,6 +49,9 @@ def key_name(key: dict) -> str:
     return note_name(key["tonic"], flats) + ("m" if key["mode"] == "minor" else "")
 
 
+MARK_PREFIX = {"diamond": "◇", "push": "^"}  # diamond = whole-note hit/hold, push = anticipation
+
+
 def chord_number(ch: dict, key: dict) -> str:
     if ch.get("root") is None:
         return "N"
@@ -56,7 +59,7 @@ def chord_number(ch: dict, key: dict) -> str:
     s = DEGREE[(ch["root"] - t) % 12] + QUALITIES[ch["quality"]][1]
     if ch.get("bass") is not None and ch["bass"] != ch["root"]:
         s += "/" + DEGREE[(ch["bass"] - t) % 12]
-    return s
+    return MARK_PREFIX.get(ch.get("mark"), "") + s
 
 
 def chord_letter(ch: dict, key: dict) -> str:
@@ -66,7 +69,7 @@ def chord_letter(ch: dict, key: dict) -> str:
     s = note_name(ch["root"], flats) + QUALITIES[ch["quality"]][2]
     if ch.get("bass") is not None and ch["bass"] != ch["root"]:
         s += "/" + note_name(ch["bass"], flats)
-    return s
+    return MARK_PREFIX.get(ch.get("mark"), "") + s
 
 
 def chord_tones(root: int, quality: str) -> set:
