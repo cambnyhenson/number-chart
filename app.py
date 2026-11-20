@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import time
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from fastapi.staticfiles import StaticFiles
 
 from numberchart import analyze, make_chart
 from numberchart.chart import blank_chart
+from numberchart.imports import ImportManager
+from numberchart.sources import SourceError
 
 ROOT = Path(__file__).parent
 LIB = Path(os.environ.get("NUMBERCHART_LIBRARY", ROOT / "library"))
@@ -66,7 +69,7 @@ def _out(chart_id: str, d: Path, chart: dict) -> dict:
 @app.get("/api/charts")
 def list_charts():
     out = []
-    dirs = [d for d in LIB.iterdir() if (d / "chart.json").exists()]
+    dirs = [d for d in LIB.iterdir() if d.is_dir() and (d / "chart.json").exists()]
     for d in sorted(dirs, key=lambda p: (p / "chart.json").stat().st_mtime, reverse=True):
         c = json.loads((d / "chart.json").read_text())
         out.append({"id": d.name, "title": c["title"], "artist": c.get("artist", ""),
@@ -153,10 +156,11 @@ def save_chart(chart_id: str, chart: dict = Body(...)):
 @app.delete("/api/charts/{chart_id}")
 def delete_chart(chart_id: str):
     shutil.rmtree(_dir(chart_id))
-    sets = _read_sets()
-    for s in sets:
-        s["charts"] = [c for c in s["charts"] if c != chart_id]
-    SETS.write_text(json.dumps(sets, indent=2))
+    with SETS_LOCK:
+        sets = _read_sets()
+        for s in sets:
+            s["charts"] = [c for c in s["charts"] if c != chart_id]
+        _write_sets(sets)
     return {"ok": True}
 
 
@@ -169,8 +173,17 @@ def get_audio(chart_id: str):
 
 
 # ---------- set lists ----------
+SETS_LOCK = threading.Lock()
+
+
 def _read_sets() -> list:
     return json.loads(SETS.read_text()) if SETS.exists() else []
+
+
+def _write_sets(sets: list):
+    tmp = SETS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(sets, indent=2))
+    tmp.replace(SETS)
 
 
 @app.get("/api/sets")
@@ -183,7 +196,8 @@ def save_sets(sets: list = Body(...)):
     for s in sets:
         if not isinstance(s, dict) or "id" not in s or "name" not in s or "charts" not in s:
             raise HTTPException(400, "bad set")
-    SETS.write_text(json.dumps(sets, indent=2))
+    with SETS_LOCK:
+        _write_sets(sets)
     return {"ok": True}
 
 
@@ -196,10 +210,47 @@ def import_set(payload: dict = Body(...)):
         ids.append(import_chart(dict(chart))["id"])
     s = {"id": f"set{int(time.time() * 1000) % 10**10}", "name": payload.get("name") or "Imported set",
          "charts": ids}
-    sets = _read_sets()
-    sets.append(s)
-    SETS.write_text(json.dumps(sets, indent=2))
+    with SETS_LOCK:
+        sets = _read_sets()
+        sets.append(s)
+        _write_sets(sets)
     return s
+
+
+# ---------- link / playlist / song-list imports ----------
+IMPORTS = ImportManager(LIB, _new_dir, SETS_LOCK, _read_sets, _write_sets)
+
+
+@app.post("/api/imports")
+def create_import(payload: dict = Body(...)):
+    try:
+        return IMPORTS.create(payload.get("text", ""), int(payload.get("beats") or 4),
+                              float(payload["bpm"]) if payload.get("bpm") else None)
+    except SourceError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/imports")
+def list_imports():
+    return IMPORTS.list()
+
+
+@app.post("/api/imports/{job_id}/retry")
+def retry_import(job_id: str):
+    IMPORTS.retry(job_id)
+    return {"ok": True}
+
+
+@app.post("/api/imports/{job_id}/cancel")
+def cancel_import(job_id: str):
+    IMPORTS.cancel(job_id)
+    return {"ok": True}
+
+
+@app.delete("/api/imports/{job_id}")
+def remove_import(job_id: str):
+    IMPORTS.remove(job_id)
+    return {"ok": True}
 
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")

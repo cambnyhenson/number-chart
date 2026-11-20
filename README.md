@@ -8,10 +8,32 @@ It runs on your own computer. There are no accounts and no cloud, and your songs
 
 ## What it does
 
-**✦ Auto Chart.** Pick an MP3, WAV, FLAC, OGG or M4A (M4A needs ffmpeg). It detects the key, tempo,
+**✦ Auto Chart.** Pick an MP3, WAV, FLAC, OGG or M4A file, or paste a link (below). It detects the key, tempo,
 downbeats, chords (triads, 7, -7, maj7, sus, dim), slash chords from the bass register, two-chord
 bars, and repeating phrases. It names the sections itself (Intro / Verse / Chorus / Bridge / Outro);
 those names are a guess, and you can rename them.
+
+**✦ Auto Chart from links and playlists.** Paste into the *Link or playlist* box:
+- a YouTube, YouTube Music, SoundCloud, Bandcamp or Vimeo link, or a playlist or album from any of those
+- a **Spotify** playlist, album or track. Spotify audio is locked, so the app reads the track list and
+  finds each song's official audio on YouTube. This is best effort; if Spotify changes its page, paste the list instead.
+- a **list of songs**, one per line (`Artist - Title`; numbering and bullets are fine), the way an MD emails a set
+
+The songs download and chart one at a time in the background. Watch them in the **Imports** tab, where each
+finished song is tappable. A playlist becomes a **set in playlist order**. Songs already in your library
+aren't downloaded again. Failed songs show the reason and have a **Retry** button. If you close the app
+mid-playlist, it picks back up next launch. Downloads are spaced a few seconds apart so YouTube doesn't flag you.
+
+Things to know:
+- **Downloading from YouTube is against YouTube's Terms of Service.** It's on you to decide if that's okay
+  for your situation.
+- YouTube keeps changing things to block downloaders. The run script updates yt-dlp (the downloader) every launch,
+  which fixes most breakages. If imports suddenly fail with "blocked", restart the app.
+- If YouTube says **"Sign in to confirm you're not a bot"**, or a song is age-restricted, start the app with your
+  browser's YouTube login: `NUMBERCHART_COOKIES_FROM=chrome ./run.sh` (or `firefox`, `safari`, `edge`).
+  On Windows, run `set NUMBERCHART_COOKIES_FROM=chrome` first, then `run.bat`.
+- Anything over 20 minutes is skipped as "probably not a single song". Change that with `NUMBERCHART_MAX_MINUTES`.
+- Studio uploads chart better than live videos. Song-list searches ask for "official audio" for that reason.
 
 **Chart view (performance mode).** Tap Edit to change anything; otherwise the chart can't be edited by accident.
 - Repeats collapse to `x2` / `x4`, with the form line at the bottom
@@ -82,11 +104,12 @@ You'll still fix bars. Known weak spots:
 
 ## Install
 
-You need **Python 3.10+**. **ffmpeg** is optional but recommended; it's needed for M4A/AAC files.
+You need **Python 3.10+**, and that's it. ffmpeg and Deno (which the YouTube downloader needs) are
+installed automatically inside the app's own environment.
 
-- Mac: `brew install python ffmpeg`
-- Windows: install Python from python.org (tick "Add to PATH"), then `winget install ffmpeg`
-- Linux: `sudo apt install python3 python3-venv ffmpeg`
+- Mac: `brew install python` (or the installer from python.org)
+- Windows: install Python from python.org (tick "Add to PATH")
+- Linux: `sudo apt install python3 python3-venv`
 
 Then clone and run:
 
@@ -97,7 +120,8 @@ cd number-chart
 run.bat           # Windows (double-click works)
 ```
 
-The first run creates a virtual environment and installs dependencies (a couple of minutes).
+The first run creates a virtual environment and installs dependencies (a few minutes; Deno alone is ~100 MB).
+Every launch after that checks for updates, which takes a few seconds.
 Then open **http://localhost:8765**.
 
 ### Sharing with the band on your network

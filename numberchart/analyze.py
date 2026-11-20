@@ -33,14 +33,15 @@ def load_audio(path: str) -> np.ndarray:
         return y
     except Exception:
         pass
-    import shutil
     import subprocess
     import tempfile
-    if not shutil.which("ffmpeg"):
-        raise RuntimeError("This file type needs ffmpeg installed (see README), or convert it to MP3/WAV.")
+    from .tools import ffmpeg_path
+    ff = ffmpeg_path()
+    if not ff:
+        raise RuntimeError("This file type needs ffmpeg (pip install imageio-ffmpeg), or convert it to MP3/WAV.")
     with tempfile.TemporaryDirectory() as td:
         wav = os.path.join(td, "x.wav")
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", path, "-ac", "1",
+        subprocess.run([ff, "-loglevel", "error", "-y", "-i", path, "-ac", "1",
                         "-ar", str(SR), wav], check=True)
         y, _ = librosa.load(wav, sr=SR, mono=True)
         return y

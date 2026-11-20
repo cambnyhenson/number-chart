@@ -110,7 +110,9 @@ async function showLibrary() {
   $$(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
   $("#chartsTab").hidden = S.tab !== "charts";
   $("#setsTab").hidden = S.tab !== "sets";
+  $("#importsTab").hidden = S.tab !== "imports";
   renderChartList(); renderSetList();
+  pollImports();
 }
 $$(".tabs button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; showLibrary(); });
 $("#search").oninput = renderChartList;
@@ -749,6 +751,8 @@ $("#menuBtn").onclick = () => {
   $("#mTempo").value = c.tempo ? Math.round(c.tempo) : ""; $("#mBeats").value = String(c.beats_per_bar);
   $("#mNotes").value = c.notes || "";
   $("#mRe").disabled = !c.has_audio;
+  $("#mSource").hidden = !c.source?.url;
+  $("#mSource").onclick = () => window.open(c.source.url, "_blank", "noopener");
   $("#menuDlg").showModal();
 };
 $("#mTitle").oninput = e => { S.chart.title = e.target.value; $("#chartTitle").textContent = e.target.value; save(); };
@@ -794,9 +798,18 @@ $("#reForm").onsubmit = async e => {
 };
 
 // ---------------- auto chart / blank / import ----------------
+let autoSrc = "link";
+function setAutoSrc(v) {
+  autoSrc = v;
+  $$("#srcSeg button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
+  $("#srcLink").hidden = v !== "link"; $("#srcFile").hidden = v !== "file";
+  $("#upGo").textContent = v === "link" ? "Import" : "Chart it";
+}
+$$("#srcSeg button").forEach(b => b.onclick = () => setAutoSrc(b.dataset.v));
 $("#autoBtn").onclick = () => {
   $("#autoForm").reset(); $("#fileLabel").textContent = "Choose an audio file";
   $("#upStatus").textContent = ""; $("#upGo").disabled = false;
+  setAutoSrc(autoSrc);
   $("#autoDlg").showModal();
 };
 $("#file").onchange = e => { const f = e.target.files[0]; if (f) $("#fileLabel").textContent = f.name; };
@@ -816,6 +829,18 @@ async function withTimer(el, fn) {
 }
 $("#autoForm").onsubmit = async e => {
   e.preventDefault();
+  if (autoSrc === "link") {
+    const text = $("#linkText").value.trim();
+    if (!text) { $("#upStatus").textContent = "Paste a link or a list of songs"; return; }
+    $("#upGo").disabled = true; $("#upStatus").textContent = "Reading the list…";
+    try {
+      const job = await api("/api/imports", {method: "POST", json: {text, beats: +$("#upBeats").value, bpm: $("#upBpm").value || null}});
+      $("#autoDlg").close();
+      toast(`${job.items.length} song${job.items.length === 1 ? "" : "s"} queued`);
+      S.tab = "imports"; go("#/");
+    } catch (err) { $("#upStatus").textContent = err.message; $("#upGo").disabled = false; }
+    return;
+  }
   const f = $("#file").files[0];
   if (!f) { $("#upStatus").textContent = "Pick a file first"; return; }
   const fd = new FormData();
@@ -870,6 +895,56 @@ $("#setShareBtn").onclick = async () => {
   for (const c of charts) { delete c.id; delete c.has_audio; }
   await shareFile({type: "nchart-set", version: 1, name: S.set.name, charts}, `${S.set.name}.nset.json`);
 };
+
+// ---------------- imports ----------------
+const ST_ICON = {queued: "·", downloading: "↓", charting: "♪", done: "✓", failed: "!", cancelled: "–"};
+let pollTimer = null;
+async function pollImports() {
+  clearTimeout(pollTimer);
+  let jobs = [];
+  try { jobs = await api("/api/imports"); } catch { return; }
+  const active = jobs.reduce((n, j) => n + j.items.filter(i => ["queued", "downloading", "charting"].includes(i.status)).length, 0);
+  $("#impBadge").hidden = !active; $("#impBadge").textContent = active;
+  if (!$("#libScreen").hidden && S.tab === "imports") renderImports(jobs);
+  if (!$("#libScreen").hidden && active) {
+    pollTimer = setTimeout(async () => {
+      if (S.tab === "charts") { S.charts = await api("/api/charts"); renderChartList(); }
+      pollImports();
+    }, 2000);
+  }
+}
+
+function renderImports(jobs) {
+  const box = $("#impList"); box.innerHTML = "";
+  if (!jobs.length) {
+    box.append(h("div", {class: "empty-card"},
+      h("p", {}, "Paste a YouTube or SoundCloud playlist, a Spotify playlist, or a list of songs into ✦ Auto Chart."),
+      h("p", {class: "hint"}, "Each song downloads and charts in the background, and a playlist becomes a set in order.")));
+    return;
+  }
+  for (const j of jobs) {
+    const n = j.items.length, done = j.items.filter(i => i.status === "done").length;
+    const failed = j.items.filter(i => i.status === "failed").length;
+    const busy = j.items.some(i => ["queued", "downloading", "charting"].includes(i.status));
+    const card = h("div", {class: "imp-card"},
+      h("div", {class: "imp-head"},
+        h("div", {class: "li-main"}, h("div", {class: "li-t", text: j.name}),
+          h("div", {class: "li-s", text: `${done} of ${n} charted` + (failed ? ` · ${failed} failed` : "") + (busy ? "" : " · finished")})),
+        j.set_id ? h("button", {class: "pill", onclick: () => go(`#/set/${j.set_id}`)}, "Open set") : null),
+      h("div", {class: "progress"}, h("div", {style: `width:${Math.round(100 * done / Math.max(1, n))}%`})),
+      h("ol", {class: "imp-items"}, j.items.map(it => h("li", {class: "st-" + it.status,
+          onclick: it.chart_id ? () => go(`#/chart/${it.chart_id}`) : null},
+        h("span", {class: "st-icon", text: ST_ICON[it.status] || "·"}),
+        h("div", {class: "li-main"}, h("div", {class: "imp-title", text: it.title}),
+          it.error ? h("div", {class: "imp-err", text: it.error}) : it.note ? h("div", {class: "li-s", text: it.note}) : null),
+        h("span", {class: "st-text", text: it.status === "downloading" ? `${it.progress || 0}%` : it.status === "charting" ? "charting" : it.status === "queued" ? "waiting" : ""})))),
+      h("div", {class: "imp-actions"},
+        failed ? h("button", {onclick: async () => { await api(`/api/imports/${j.id}/retry`, {method: "POST"}); pollImports(); }}, `Retry ${failed} failed`) : null,
+        busy ? h("button", {onclick: async () => { await api(`/api/imports/${j.id}/cancel`, {method: "POST"}); pollImports(); }}, "Stop") : null,
+        !busy ? h("button", {class: "danger", onclick: async () => { await api(`/api/imports/${j.id}`, {method: "DELETE"}); pollImports(); }}, "Remove from list") : null));
+    box.append(card);
+  }
+}
 
 // ---------------- dialogs: close buttons + backdrop ----------------
 $$("dialog").forEach(d => {

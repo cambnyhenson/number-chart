@@ -22,6 +22,7 @@
   <nav class="tabs">
     <button data-tab="charts" class="on">Charts</button>
     <button data-tab="sets">Sets</button>
+    <button data-tab="imports">Imports <span id="impBadge" class="badge" hidden></span></button>
   </nav>
   <div id="chartsTab" class="tab">
     <input id="search" class="search" type="search" placeholder="Search charts">
@@ -34,6 +35,9 @@
   <div id="setsTab" class="tab" hidden>
     <ul id="setList" class="list"></ul>
     <div class="list-actions"><button id="newSetBtn">+ New set</button></div>
+  </div>
+  <div id="importsTab" class="tab" hidden>
+    <div id="impList"></div>
   </div>
 </section>
 
@@ -87,12 +91,20 @@
 <dialog id="autoDlg" class="sheet-dlg">
   <form id="autoForm" method="dialog">
     <h3>✦ Auto Chart</h3>
-    <p class="hint">Pick a recording. It finds the key, tempo, bars, chords and sections, then you fix what it missed.</p>
-    <label class="file-drop" id="drop">
-      <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.aiff,.aif">
-      <span id="fileLabel">Choose an audio file</span>
-    </label>
-    <label>Title <input id="upTitle" placeholder="(defaults to file name)"></label>
+    <span class="seg wide" id="srcSeg"><button type="button" data-v="link" class="on">Link or playlist</button><button type="button" data-v="file">Audio file</button></span>
+    <div id="srcLink">
+      <textarea id="linkText" rows="5" spellcheck="false" autocapitalize="off"
+        placeholder="Paste a YouTube / YouTube Music / SoundCloud link or playlist, a Spotify playlist, or a list of songs:&#10;&#10;Elvis Presley - Burning Love&#10;Johnny Cash - Folsom Prison Blues"></textarea>
+      <p class="hint">Playlists become a set, in order. Songs chart one after another in the background. Watch them in Imports.</p>
+    </div>
+    <div id="srcFile" hidden>
+      <p class="hint">Pick a recording. It finds the key, tempo, bars, chords and sections, then you fix what it missed.</p>
+      <label class="file-drop" id="drop">
+        <input type="file" id="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.aiff,.aif">
+        <span id="fileLabel">Choose an audio file</span>
+      </label>
+      <label>Title <input id="upTitle" placeholder="(defaults to file name)"></label>
+    </div>
     <div class="row">
       <label>Time <select id="upBeats"><option value="4">4/4</option><option value="3">3/4</option></select></label>
       <label>Tempo hint <input id="upBpm" type="number" inputmode="numeric" min="40" max="240" placeholder="optional"></label>
@@ -129,6 +141,7 @@
     <button id="mAddSet">Add to set…</button>
     <button id="mPrint">Print / PDF</button>
     <button id="mExport">Share file (.json)</button>
+    <button id="mSource" hidden>Open original recording ↗</button>
     <button id="mRe">Re-run Auto Chart…</button>
     <button id="mDelete" class="danger">Delete chart</button>
   </div>
