@@ -162,6 +162,8 @@ def render_text(chart: dict, letters: bool = False) -> str:
             core += f"({m['dyn']})"
         if m.get("text"):
             core += f' "{m["text"]}"'
+        if m.get("rhythm"):
+            core += " {" + m["rhythm"] + "}"
         return core
 
     key = chart["key"]

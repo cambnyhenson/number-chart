@@ -29,6 +29,18 @@ those names are a guess, and you can rename them.
 - Tap a section name to rename every instance of it
 - Tap a line's letter chip to copy the line or the whole section, paste, duplicate, insert, move to another section, delete, or play from there
 
+**Rhythm notation.** Write the exact hits above any bar, drawn as real notation by
+[VexFlow](https://www.vexflow.com) (MIT licensed, bundled, works offline). In Bar tools → Rhythm:
+- Tap **Whole / Half / Qtr / 8th / 16th** to add notes. **Rest** and **Triplet** toggle the next note,
+  and **Dot / Tie / Accent / Choke / Staccato** change the last one.
+- **Presets**: quarters, hit on 1, 1 and 3, backbeat, push on the & of 4, Charleston, hits on 1 and &2,
+  eighths, a triplet, and hold
+- A beat counter turns red when the figure doesn't fill the bar
+- Or type the code directly: `w h q 8 16`, `t` prefix for triplets, `.` dot, `r` rest, `~` tie
+  (a `~` on the last note ties over the bar line, which is a push), `>` accent, `^` choke, `'` staccato.
+  Example: `q q q 8 8>~`
+- Figures scale with the text-size setting and follow dark mode
+
 **Bar tools.** ⋯ on the keypad opens tools for the selected bar:
 - **Chord types** beyond the keypad: 6, -6, 9, -9, maj9, add9, 11, 13, sus2, 7sus, +, ø, °7, 7b9, 7#9, 7alt.
   Extensions display raised (5¹³), and you can type them directly too (`5alt`, `2-9`, `G13`).

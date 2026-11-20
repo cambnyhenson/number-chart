@@ -296,8 +296,10 @@ function barEl(bar, li, bi) {
     : [h("span", {class: "split"}, bar.chords.map(c => chordEl(c, key)))];
   const cls = ["bar", isSel && "sel", isSel && S.bad && "bad", m.repStart && "rep-start", m.repEnd && "rep-end",
                m.ending && "ending", (m.ending || m.text || m.fermata) && "has-top",
-               (m.dyn || m.hair) && "has-bottom"].filter(Boolean).join(" ");
+               (m.dyn || m.hair) && "has-bottom", m.rhythm && "has-rhythm"].filter(Boolean).join(" ");
+  const rsvg = m.rhythm ? drawRhythm(m.rhythm, barQuarters(bar, S.chart.beats_per_bar)) : null;
   return h("div", {class: cls, "data-bi": bi, onclick: S.editing ? () => selectBar(li, bi) : null},
+    rsvg ? h("div", {class: "rhythm"}, rsvg) : null,
     m.ending ? h("span", {class: "end-label", text: m.ending + "."}) : null,
     m.text ? h("span", {class: "cue", text: m.text}) : null,
     m.fermata ? h("span", {class: "fermata"}) : null,
@@ -568,6 +570,8 @@ function renderBarTools() {
   const chip = (label, on, fn, extra = "") => h("button", {type: "button", class: "chipbtn" + (on ? " on" : "") + extra, onclick: fn}, label);
   const group = (title, ...kids) => h("div", {class: "tgroup"}, h("div", {class: "tg-title", text: title}), h("div", {class: "chips"}, kids));
 
+  body.append(rhythmEditor(bar, m));
+
   // chord type for the last chord in the bar
   const last = bar.chords.at(-1);
   if (last && last.root !== null) {
@@ -621,6 +625,54 @@ function renderBarTools() {
   };
   body.append(h("div", {class: "tgroup"}, h("div", {class: "tg-title", text: "Key change starting at this line"}), ks,
     h("p", {class: "hint", text: "Chords keep their sound; numbers from this line on are counted in the new key."})));
+}
+
+const RHY_PRESETS = [
+  ["Quarters", "q q q q"], ["Hit on 1", "q> qr hr"], ["1 and 3", "q> qr q> qr"], ["Backbeat", "qr q> qr q>"],
+  ["Push & of 4", "q q q 8 8>~"], ["Charleston", "q. 8> hr"], ["Hits 1, &2", "q> 8r 8> hr"],
+  ["Eighths", "8 8 8 8 8 8 8 8"], ["Triplet 1", "t8 t8 t8 q h"], ["Hold", "w~"],
+];
+const RHY_KEYS = [["Whole", "w"], ["Half", "h"], ["Qtr", "q"], ["8th", "8"], ["16th", "16"]];
+const fmtBeats = x => (Math.round(x * 100) / 100).toString();
+
+function rhythmEditor(bar, m) {
+  const code = m.rhythm || "";
+  const Q = barQuarters(bar, S.chart.beats_per_bar);
+  const parsed = parseRhythm(code);
+  const len = parsed.notes ? rhythmLength(parsed.notes) : 0;
+  const setCode = c => setMark("rhythm", c.trim().replace(/\s+/g, " "));
+  const toks = () => code.trim().split(/\s+/).filter(Boolean);
+  const modLast = (fn) => { const t = toks(); if (!t.length) return; t[t.length - 1] = fn(t[t.length - 1]); setCode(t.join(" ")); };
+  const toggleSuffix = ch => modLast(tok => tok.includes(ch) ? tok.replace(ch, "") : tok + ch);
+  const btn = (label, fn, on = false, cls = "") => h("button", {type: "button", class: "chipbtn" + (on ? " on" : "") + cls, onclick: fn}, label);
+
+  const preview = h("div", {class: "rhy-preview"});
+  const svg = drawRhythm(code, Q);
+  if (svg) preview.append(svg); else preview.append(h("span", {class: "hint", text: parsed.error || "No rhythm. Tap notes below or pick a preset."}));
+  const status = h("span", {class: "rhy-count" + (code && Math.abs(len - Q) > 1e-6 ? " off" : ""),
+    text: code ? `${fmtBeats(len)} of ${fmtBeats(Q)} beats` : ""});
+
+  const input = h("input", {value: code, placeholder: "e.g.  q q q 8 8>~", spellcheck: "false", autocapitalize: "off"});
+  input.onchange = () => setCode(input.value);
+
+  return h("div", {class: "tgroup"},
+    h("div", {class: "tg-title"}, "Rhythm ", status),
+    preview,
+    h("div", {class: "chips"},
+      ...RHY_KEYS.map(([label, d]) => btn(label, () => setCode(code + " " + (S.rhyTrip ? "t" : "") + d + (S.rhyRest ? "r" : "")))),
+      btn("Rest", () => { S.rhyRest = !S.rhyRest; renderBarTools(); }, S.rhyRest),
+      btn("Triplet", () => { S.rhyTrip = !S.rhyTrip; renderBarTools(); }, S.rhyTrip)),
+    h("div", {class: "chips"},
+      btn("Dot", () => modLast(t => t.includes(".") ? t.replace(".", "") : t.replace(/^(t?(?:w|h|q|16|8))/, "$1."))),
+      btn("Tie ~", () => toggleSuffix("~")),
+      btn("Accent >", () => toggleSuffix(">")),
+      btn("Choke ^", () => toggleSuffix("^")),
+      btn("Staccato", () => toggleSuffix("'")),
+      btn("⌫", () => setCode(toks().slice(0, -1).join(" "))),
+      btn("Clear", () => setCode(""))),
+    h("div", {class: "chips"}, RHY_PRESETS.map(([label, c]) => btn(label, () => setCode(c), code === c, " preset"))),
+    input,
+    h("p", {class: "hint", text: "Code: w h q 8 16 · t = triplet · . dot · r rest · ~ tie (on the last note = push into next bar) · > accent · ^ choke · ' staccato"}));
 }
 
 function setQual(q) {
