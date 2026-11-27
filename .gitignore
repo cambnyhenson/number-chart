@@ -7,3 +7,5 @@ library/
 *.m4a
 .DS_Store
 dist/
+features.npz
+*.pt

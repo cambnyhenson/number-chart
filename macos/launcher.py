@@ -30,6 +30,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(1, str(HERE))
 os.chdir(SUPPORT)   # never the app's own folder: it can vanish if the app is moved or updated while running
 os.environ["NUMBERCHART_LIBRARY"] = str(LIB)
+os.environ["NUMBERCHART_MODELS"] = str(SUPPORT / "models")
 os.environ["NUMBERCHART_LAN"] = "1"
 
 _log = open(LOG, "a", buffering=1)
@@ -116,6 +117,15 @@ def main():
     server = uvicorn.Server(uvicorn.Config(fastapp, host="0.0.0.0", port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
     threading.Thread(target=update_ytdlp, daemon=True).start()
+
+    def prefetch_models():  # first launch downloads ~200 MB of AI models; later launches just load them
+        try:
+            from numberchart import engine, models
+            if models.torch_available():
+                models.prefetch(log=lambda m: print("models:", m), stems=engine.settings(LIB)["stems"])
+        except Exception as e:  # noqa: BLE001
+            print("model prefetch skipped:", e)
+    threading.Thread(target=prefetch_models, daemon=True).start()
 
     local = f"http://localhost:{port}"
     for _ in range(100):

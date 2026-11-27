@@ -111,6 +111,8 @@ async function showLibrary() {
   $("#chartsTab").hidden = S.tab !== "charts";
   $("#setsTab").hidden = S.tab !== "sets";
   $("#importsTab").hidden = S.tab !== "imports";
+  $("#trainingTab").hidden = S.tab !== "training";
+  if (S.tab === "training") renderTraining();
   renderChartList(); renderSetList();
   pollImports();
 }
@@ -124,7 +126,7 @@ function renderChartList() {
   if (!list.length) ul.append(h("li", {class: "empty-li"},
     S.charts.length ? "No matches" : "No charts yet. Tap ✦ Auto Chart and pick a song."));
   for (const c of list) ul.append(h("li", {onclick: () => go(`#/chart/${c.id}`)},
-    h("div", {class: "li-main"}, h("div", {class: "li-t", text: c.title}),
+    h("div", {class: "li-main"}, h("div", {class: "li-t"}, c.title, c.verified ? h("span", {class: "vbadge", title: "Verified"}, "✓") : null),
       h("div", {class: "li-s", text: c.artist || ""})),
     h("div", {class: "li-key", text: keyName(c.key)})));
 }
@@ -751,9 +753,30 @@ $("#menuBtn").onclick = () => {
   $("#mTempo").value = c.tempo ? Math.round(c.tempo) : ""; $("#mBeats").value = String(c.beats_per_bar);
   $("#mNotes").value = c.notes || "";
   $("#mRe").disabled = !c.has_audio;
+  syncVerify();
+  $("#mRechart").hidden = !c.has_features || c.verified;
   $("#mSource").hidden = !c.source?.url;
   $("#mSource").onclick = () => window.open(c.source.url, "_blank", "noopener");
   $("#menuDlg").showModal();
+};
+function syncVerify() {
+  const v = !!S.chart.verified;
+  $("#mVerify").classList.toggle("on", v);
+  $("#mVerify").innerHTML = "";
+  $("#mVerify").append(h("span", {class: "vcheck"}, v ? "✓" : ""),
+    h("span", {}, h("b", {}, v ? "Verified" : "Mark as verified"),
+      h("small", {}, v ? "This chart is correct, and Training learns from it." : "Do this once every bar is right, so Training can learn from it.")));
+}
+$("#mVerify").onclick = () => {
+  S.chart.verified = !S.chart.verified;
+  syncVerify(); save();
+  toast(S.chart.verified ? "Verified. Training will learn from this chart." : "No longer verified");
+};
+$("#mRechart").onclick = async () => {
+  if (!confirm("Re-chart this song using what Training has learned? Your edits to it will be replaced.")) return;
+  $("#menuDlg").close();
+  try { await api(`/api/charts/${S.id}/rechart`, {method: "POST"}); openChart(S.id); toast("Re-charted"); }
+  catch (e) { toast(e.message); }
 };
 $("#mTitle").oninput = e => { S.chart.title = e.target.value; $("#chartTitle").textContent = e.target.value; save(); };
 $("#mArtist").oninput = e => { S.chart.artist = e.target.value; save(); };
@@ -944,6 +967,74 @@ function renderImports(jobs) {
         !busy ? h("button", {class: "danger", onclick: async () => { await api(`/api/imports/${j.id}`, {method: "DELETE"}); pollImports(); }}, "Remove from list") : null));
     box.append(card);
   }
+}
+
+// ---------------- training ----------------
+let trainTimer = null;
+const pct = x => (x === undefined || x === null) ? "–" : Math.round(x * 1000) / 10 + "%";
+async function renderTraining() {
+  clearTimeout(trainTimer);
+  let st, tr;
+  try { [st, tr] = await Promise.all([api("/api/settings"), api("/api/training")]); } catch (e) { return; }
+  const box = $("#trainBody"); box.innerHTML = "";
+  const m = st.models;
+
+  // engine card
+  const engSeg = h("span", {class: "seg wide"}, ...[["auto", "Auto"], ["pro", "AI models"], ["classic", "Classic"]].map(([v, l]) =>
+    h("button", {class: st.engine === v ? "on" : null, onclick: async () => { await api("/api/settings", {method: "PUT", json: {engine: v}}); renderTraining(); }}, l)));
+  const ready = m.ready;
+  const status = !m.torch ? "AI models aren't installed in this copy (the Mac app includes them)."
+    : (m.btc && m.beat_this) ? "AI models are ready." : "AI models download automatically the first time (about 200 MB).";
+  const stems = h("label", {class: "toggle"}, h("input", {type: "checkbox", checked: st.stems ? true : null,
+      onchange: async e => { await api("/api/settings", {method: "PUT", json: {stems: e.target.checked}}); }}),
+    h("span", {}, h("b", {}, "Separate the bass"), h("small", {}, "Better slash chords (G/B, 4/5). Adds 20–60 seconds per song.")));
+  box.append(h("div", {class: "imp-card"},
+    h("div", {class: "tg-title", text: "Charting engine"}), engSeg,
+    h("p", {class: "hint", text: status + (st.engine === "auto" ? " Auto uses the AI models when they're ready." : "")}),
+    ready ? stems : null));
+
+  // verified songs
+  const v = tr.verified;
+  const usable = v.filter(c => c.has_audio || c.has_features).length;
+  box.append(h("div", {class: "imp-card"},
+    h("div", {class: "tg-title", text: `Verified songs · ${v.length}`}),
+    v.length ? h("ul", {class: "imp-items"}, v.map(c => h("li", {class: "st-done", onclick: () => go(`#/chart/${c.id}`)},
+        h("span", {class: "st-icon", text: "✓"}), h("div", {class: "li-main"}, h("div", {class: "imp-title", text: c.title}),
+          !(c.has_audio || c.has_features) ? h("div", {class: "imp-err", text: "No audio, so it can't be used for learning"}) : null))))
+      : h("p", {class: "hint", text: "None yet. Auto Chart a song, fix every bar, then open the chart's ⋯ menu and tap Mark as verified. 20–30 songs is a good start; 3 is the minimum."})));
+
+  // learn
+  const job = tr.job, L = tr.learned;
+  const card = h("div", {class: "imp-card"}, h("div", {class: "tg-title", text: "Learn from your charts"}));
+  if (job.running) {
+    card.append(h("p", {class: "hint", text: "Learning… you can keep using the app."}),
+      h("pre", {class: "trainlog", text: job.log.join("\n")}));
+    trainTimer = setTimeout(() => { if (!$("#libScreen").hidden && S.tab === "training") renderTraining(); }, 2000);
+  } else {
+    card.append(h("p", {class: "hint", text: "Learns your progressions, corrects the chord types the models get wrong on your music, and tunes the decoder. Then it checks itself on songs it didn't train on."}),
+      h("div", {class: "imp-actions"},
+        h("button", {class: "primary", disabled: usable < 3 || !ready ? true : null, onclick: async () => {
+          try { await api("/api/training/learn", {method: "POST"}); renderTraining(); } catch (e) { toast(e.message); } }},
+          usable < 3 ? `Learn (need ${3 - usable} more)` : "Learn from my verified charts"),
+        L ? h("button", {class: "danger", onclick: async () => { if (confirm("Forget everything learned and go back to the stock models?")) { await api("/api/training/reset", {method: "POST"}); renderTraining(); } }}, "Reset") : null));
+    if (job.error) card.append(h("p", {class: "imp-err", text: job.error}));
+  }
+  if (L && L.report) {
+    const r = L.report, hb = r.heldout_before, ha = r.heldout_after;
+    const before = hb || r.before_all, after = ha || r.after_all;
+    const rows = [["Chords (root + type family)", "chord"], ["Exact chord type", "exact"], ["Root", "root"],
+                  ["Bass / slash", "bass"], ["The “1” (downbeats)", "downbeat"], ["Key", "key"]];
+    card.append(h("div", {class: "tg-title", text: `Last trained ${L.created} on ${L.trained_on} songs`}),
+      h("table", {class: "report"}, h("tr", {}, h("th", {}, ""), h("th", {}, "Before"), h("th", {}, "After")),
+        rows.filter(([, k]) => before[k] !== undefined).map(([label, k]) => {
+          const d = (after[k] ?? 0) - (before[k] ?? 0);
+          return h("tr", {}, h("td", {}, label), h("td", {}, pct(before[k])),
+            h("td", {class: d > 0.005 ? "up" : d < -0.005 ? "down" : null}, pct(after[k])));
+        })),
+      h("p", {class: "hint", text: hb ? "Scored on songs held out of training (cross-validated), so these are honest numbers."
+        : "Scored on the training songs themselves, which flatters it. With 5+ verified songs it also tests on held-out songs."}));
+  }
+  box.append(card);
 }
 
 // ---------------- dialogs: close buttons + backdrop ----------------

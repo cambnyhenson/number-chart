@@ -59,6 +59,8 @@ find "$RES/app" -name "__pycache__" -prune -exec rm -rf {} +
 step "Installing libraries into the app (a few minutes the first time)"
 "$PY" -m pip install --no-warn-script-location --disable-pip-version-check -q --upgrade pip
 "$PY" -m pip install --no-warn-script-location --disable-pip-version-check -q -r "$ROOT/requirements.txt" rumps
+step "Installing the AI models' code (PyTorch etc.; the model weights download on first launch)"
+"$PY" -m pip install --no-warn-script-location --disable-pip-version-check -q -r "$ROOT/requirements-ai.txt"
 
 step "Launcher and Info.plist"
 cat > "$APP/Contents/MacOS/NumberChart" <<'SH'
@@ -102,6 +104,9 @@ rm -rf "$ICONSET"
 step "Smoke test: the bundled Python can load everything"
 "$PY" - <<'PYTEST'
 import librosa, soundfile, fastapi, uvicorn, yt_dlp, rumps, segno, imageio_ffmpeg
+import torch, torchaudio, beat_this.inference, demucs.api
+import numberchart.pro, numberchart.learn, numberchart.vendor.btc.btc_model
+print("torch", torch.__version__, "| Apple GPU (MPS):", torch.backends.mps.is_available())
 from deno import find_deno_bin
 import subprocess
 print("librosa", librosa.__version__, "| yt-dlp", yt_dlp.version.__version__)

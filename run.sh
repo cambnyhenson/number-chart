@@ -11,6 +11,7 @@ fi
 # Keep dependencies current (fast when nothing changed). yt-dlp updates often to keep up with YouTube.
 .venv/bin/pip install -q -r requirements.txt || echo "(couldn't check for updates, starting anyway)"
 .venv/bin/pip install -q -U "yt-dlp[default]" || true
+if [ "${NUMBERCHART_AI:-0}" = "1" ]; then .venv/bin/pip install -q -r requirements-ai.txt || true; fi
 ( sleep 2; (command -v open >/dev/null && open http://localhost:${PORT:-8765}) || \
   (command -v xdg-open >/dev/null && xdg-open http://localhost:${PORT:-8765}) ) >/dev/null 2>&1 &
 exec .venv/bin/python app.py

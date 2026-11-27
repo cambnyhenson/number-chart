@@ -15,8 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from .analyze import analyze
-from .chart import make_chart
+from . import engine
 from . import sources
 
 ACTIVE = ("queued", "downloading", "charting")
@@ -187,12 +186,18 @@ class ImportManager:
                 meta = {**meta, "title": it["title"], "artist": ""}
             title, artist = tidy_title(meta)
             self._set_item(job, i, status="charting", title=f"{artist} - {title}" if artist else title, progress=100)
-            res = analyze(meta["path"], beats_per_bar=job.get("beats", 4), bpm_hint=job.get("bpm"), log=lambda m: None)
-            chart = make_chart(res, title, Path(meta["path"]).name)
+            chart_id, d = self.new_chart_dir(title)
+            audio = d / ("audio" + Path(meta["path"]).suffix)
+            shutil.move(meta["path"], audio)
+            try:
+                res = engine.analyze_file(str(audio), d, self.lib, beats=job.get("beats", 4), bpm=job.get("bpm"),
+                                          log=lambda m: self._set_item(job, i, stage=m))
+            except Exception:
+                shutil.rmtree(d, ignore_errors=True)
+                raise
+            chart = engine.build_chart(res, title, Path(meta["path"]).name)
             chart["artist"] = artist
             chart["source"] = {"url": meta["url"], "id": meta["source_id"]}
-            chart_id, d = self.new_chart_dir(title)
-            shutil.move(meta["path"], d / ("audio" + Path(meta["path"]).suffix))
             (d / "chart.json").write_text(json.dumps(chart, indent=2))
             self._set_item(job, i, status="done", chart_id=chart_id)
             self._sync_set(job)

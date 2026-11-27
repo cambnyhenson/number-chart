@@ -23,6 +23,7 @@
     <button data-tab="charts" class="on">Charts</button>
     <button data-tab="sets">Sets</button>
     <button data-tab="imports">Imports <span id="impBadge" class="badge" hidden></span></button>
+    <button data-tab="training">Training</button>
   </nav>
   <div id="chartsTab" class="tab">
     <input id="search" class="search" type="search" placeholder="Search charts">
@@ -39,6 +40,9 @@
   </div>
   <div id="importsTab" class="tab" hidden>
     <div id="impList"></div>
+  </div>
+  <div id="trainingTab" class="tab" hidden>
+    <div id="trainBody"></div>
   </div>
 </section>
 
@@ -138,7 +142,9 @@
     <label>Time <select id="mBeats"><option value="4">4/4</option><option value="3">3/4</option></select></label>
   </div>
   <label>Notes <textarea id="mNotes" rows="3" placeholder="Feel, kicks, who takes the solo…"></textarea></label>
+  <button id="mVerify" class="verify-btn"></button>
   <div class="menu-list">
+    <button id="mRechart" hidden>Re-chart with what it learned</button>
     <button id="mAddSet">Add to set…</button>
     <button id="mPrint">Print / PDF</button>
     <button id="mExport">Share file (.json)</button>

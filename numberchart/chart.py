@@ -38,19 +38,24 @@ def _letter(i: int) -> str:
 
 
 def build_lines(bars, bars_per_line=4):
-    """Chunk bars into lines, choosing the offset that makes the most phrases repeat."""
+    """Chunk bars into lines, choosing the offset whose phrases repeat most exactly.
+
+    Each full phrase is scored by how closely it matches its best twin elsewhere in the song;
+    the offset with the highest average wins. A loose "3 of 4 bars alike" count is not enough:
+    shifting the grid by two bars often still looks repetitive that way."""
     best = None
     for off in range(min(bars_per_line, max(1, len(bars)))):
         phrases = ([bars[:off]] if off else []) + \
                   [bars[i:i + bars_per_line] for i in range(off, len(bars), bars_per_line)]
+        toks = [[_bar_token(b) for b in ph] for ph in phrases]
+        full = [i for i, ph in enumerate(phrases) if len(ph) == bars_per_line]
+        sims = []
+        for i in full:
+            others = [_similar(toks[i], toks[j]) for j in full if j != i]
+            sims.append(max(others) if others else 0.0)
         labels = _cluster(phrases)
-        counts = {}
-        for lab in labels:
-            counts[lab] = counts.get(lab, 0) + 1
-        # reward phrases that repeat, penalize needing many distinct phrases
-        score = sum(1 for ph, lab in zip(phrases, labels)
-                    if len(ph) == bars_per_line and counts[lab] > 1) - 1.5 * len(counts)
-        if best is None or score > best[0]:
+        score = (sum(sims) / len(sims) if sims else 0.0) * 10 - 0.25 * len(set(labels))
+        if best is None or score > best[0] + 1e-9:
             best = (score, phrases, labels)
     _, phrases, labels = best
 

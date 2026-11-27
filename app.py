@@ -17,7 +17,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from numberchart import analyze, make_chart
+from numberchart import engine
 from numberchart.chart import blank_chart
 from numberchart.imports import ImportManager
 from numberchart.sources import SourceError
@@ -62,7 +62,8 @@ def _write(d: Path, chart: dict):
 
 
 def _out(chart_id: str, d: Path, chart: dict) -> dict:
-    return {"id": chart_id, "has_audio": _audio(d) is not None, **chart}
+    return {"id": chart_id, "has_audio": _audio(d) is not None,
+            "has_features": (d / "features.npz").exists(), **chart}
 
 
 # ---------- charts ----------
@@ -73,7 +74,8 @@ def list_charts():
     for d in sorted(dirs, key=lambda p: (p / "chart.json").stat().st_mtime, reverse=True):
         c = json.loads((d / "chart.json").read_text())
         out.append({"id": d.name, "title": c["title"], "artist": c.get("artist", ""),
-                    "key": c["key"], "created": c.get("created")})
+                    "key": c["key"], "created": c.get("created"), "verified": bool(c.get("verified")),
+                    "engine": c.get("engine", "classic")})
     return out
 
 
@@ -89,11 +91,11 @@ def auto_chart(file: UploadFile = File(...), title: str = Form(""),
     with audio_path.open("wb") as fh:
         shutil.copyfileobj(file.file, fh)
     try:
-        res = analyze(str(audio_path), beats_per_bar=beats, bpm_hint=bpm or None)
+        res = engine.analyze_file(str(audio_path), d, LIB, beats=beats, bpm=bpm or None)
     except Exception as e:  # noqa: BLE001
         shutil.rmtree(d, ignore_errors=True)
         raise HTTPException(422, f"Analysis failed: {e}")
-    chart = make_chart(res, title, file.filename or "")
+    chart = engine.build_chart(res, title, file.filename or "")
     _write(d, chart)
     return _out(chart_id, d, chart)
 
@@ -127,10 +129,11 @@ def reanalyze(chart_id: str, beats: int = Form(4), bpm: float | None = Form(None
     audio = _audio(d)
     if not audio:
         raise HTTPException(404, "This chart has no audio to analyze")
-    res = analyze(str(audio), beats_per_bar=beats, bpm_hint=bpm or None)
-    chart = make_chart(res, old["title"], old.get("source_file", ""))
-    chart["artist"] = old.get("artist", "")
-    chart["notes"] = old.get("notes", "")
+    res = engine.analyze_file(str(audio), d, LIB, beats=beats, bpm=bpm or None)
+    chart = engine.build_chart(res, old["title"], old.get("source_file", ""))
+    for k in ("artist", "notes", "source", "created"):
+        if k in old:
+            chart[k] = old[k]
     _write(d, chart)
     return _out(chart_id, d, chart)
 
@@ -144,8 +147,8 @@ def get_chart(chart_id: str):
 @app.put("/api/charts/{chart_id}")
 def save_chart(chart_id: str, chart: dict = Body(...)):
     d = _dir(chart_id)
-    chart.pop("id", None)
-    chart.pop("has_audio", None)
+    for k in ("id", "has_audio", "has_features"):
+        chart.pop(k, None)
     for k in ("title", "key", "lines", "sections"):
         if k not in chart:
             raise HTTPException(400, f"missing {k}")
@@ -250,6 +253,92 @@ def cancel_import(job_id: str):
 @app.delete("/api/imports/{job_id}")
 def remove_import(job_id: str):
     IMPORTS.remove(job_id)
+    return {"ok": True}
+
+
+# ---------- engine settings & training ----------
+TRAIN = {"running": False, "log": [], "error": None, "started": None}
+
+
+@app.post("/api/charts/{chart_id}/rechart")
+def rechart(chart_id: str):
+    """Re-decode from cached model output with what's been learned (seconds, no audio processing)."""
+    d = _dir(chart_id)
+    if not (d / "features.npz").exists():
+        raise HTTPException(409, "This chart wasn't made with the AI models; use Re-run Auto Chart instead.")
+    old = json.loads((d / "chart.json").read_text())
+    chart = engine.rechart(d, LIB, old)
+    _write(d, chart)
+    return _out(chart_id, d, chart)
+
+
+@app.get("/api/settings")
+def get_settings():
+    from numberchart.models import status
+    return {**engine.settings(LIB), "models": status()}
+
+
+@app.put("/api/settings")
+def put_settings(payload: dict = Body(...)):
+    s = engine.settings(LIB)
+    if payload.get("engine") in ("auto", "pro", "classic"):
+        s["engine"] = payload["engine"]
+    if "stems" in payload:
+        s["stems"] = bool(payload["stems"])
+    (LIB / "settings.json").write_text(json.dumps(s, indent=2))
+    return s
+
+
+@app.get("/api/training")
+def training_status():
+    charts = []
+    for d in LIB.iterdir():
+        f = d / "chart.json"
+        if d.is_dir() and f.exists():
+            c = json.loads(f.read_text())
+            if c.get("verified"):
+                charts.append({"id": d.name, "title": c["title"], "has_audio": _audio(d) is not None,
+                               "has_features": (d / "features.npz").exists()})
+    learned = engine.learned(LIB)
+    return {"verified": sorted(charts, key=lambda c: c["title"].lower()),
+            "learned": {k: learned.get(k) for k in ("report", "trained_on", "created", "params")} if learned else None,
+            "job": {**TRAIN, "log": TRAIN["log"][-12:]}}
+
+
+@app.post("/api/training/learn")
+def training_learn():
+    if TRAIN["running"]:
+        raise HTTPException(409, "Already learning")
+
+    def run():
+        from numberchart import learn
+        log = lambda m: TRAIN["log"].append(f"{time.strftime('%H:%M:%S')}  {m}")  # noqa: E731
+        try:
+            songs, skipped = learn.collect(LIB, log=log)
+            for title, why in skipped:
+                log(f"Skipped “{title}”: {why}")
+            if len(songs) < 3:
+                raise RuntimeError(f"Need at least 3 verified songs with audio (have {len(songs)}).")
+            log(f"Learning from {len(songs)} verified songs…")
+            learned = learn.train(songs, log=log)
+            (LIB / "learned.json").write_text(json.dumps(learned))
+            log("Done.")
+        except Exception as e:  # noqa: BLE001
+            TRAIN["error"] = str(e)
+            log(f"Stopped: {e}")
+        finally:
+            TRAIN["running"] = False
+
+    TRAIN.update(running=True, log=[], error=None, started=time.time())
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+@app.post("/api/training/reset")
+def training_reset():
+    f = LIB / "learned.json"
+    if f.exists():
+        f.unlink()
     return {"ok": True}
 
 

@@ -1,0 +1,11 @@
+# Optional "AI models" engine (Beat This + BTC + Demucs). The Mac app includes these.
+# Elsewhere: pip install -r requirements-ai.txt  (PyTorch is a large download)
+torch
+torchaudio
+beat-this
+demucs
+einops
+rotary-embedding-torch
+soxr
+huggingface-hub
+safetensors

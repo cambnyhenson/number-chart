@@ -102,6 +102,30 @@ You'll still fix bars. Known weak spots:
 - **Phrase grouping** assumes 4-bar phrases. Odd-length sections (a 2-bar turnaround, a 6-bar
   bridge) can shift the grid. Use the line tools (duplicate / insert / delete / + bar) to fix it.
 
+## AI models engine and training
+
+Number Chart has two charting engines:
+
+- **AI models** (the default in the Mac app): [Beat This](https://github.com/CPJKU/beat_this) finds the
+  beats and every downbeat, so odd 2/4 bars are detected rather than shifting the grid.
+  [BTC](https://github.com/jayg996/BTC-ISMIR19) recognizes 170 chord types, and
+  [Demucs](https://github.com/adefossez/demucs) can isolate the bass for cleaner slash chords
+  (optional, slower). The weights (about 200 MB) download on first launch.
+- **Classic**: the original template matcher. It's used automatically if the models aren't available.
+
+**Training.** Fix a chart until every bar is right, then in its ⋯ menu tap **Mark as verified**. In the
+**Training** tab, **Learn from my verified charts** fits three things from your verified songs: your progressions (in
+Nashville numbers, so every key teaches the same lesson), corrections for chord types the models over-
+or under-call on your music, and the decoder's settings. With 5 or more songs, it reports accuracy before and
+after on songs held out of training, so the numbers are honest. Unverified AI charts get a **Re-chart with what it
+learned** option, which takes seconds because the models' output is cached per song in `features.npz`.
+
+From the command line: `python tests/make_dataset.py /tmp/ds 10` builds a synthetic verified library to try it on.
+
+Licenses: Beat This (MIT, code and weights), Demucs (MIT code; pretrained weights may carry research-only
+terms), BTC (MIT code, vendored in `numberchart/vendor/btc`; its weights are shared for non-commercial use).
+All fine for personal use; check the weights' terms before selling anything built on them.
+
 ## Mac app (recommended on a Mac)
 
 Double-click **Build Number Chart.command** in this folder (or run `bash macos/build_dmg.sh`). In

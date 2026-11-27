@@ -47,6 +47,24 @@ def load_audio(path: str) -> np.ndarray:
         return y
 
 
+def load_audio_stereo(path: str, sr: int):
+    """(2, n) float32 audio at `sr` for the stem separator (ffmpeg fallback like load_audio)."""
+    try:
+        y, _ = librosa.load(path, sr=sr, mono=False)
+    except Exception:
+        import subprocess
+        import tempfile
+        from .tools import ffmpeg_path
+        with tempfile.TemporaryDirectory() as td:
+            wav = os.path.join(td, "x.wav")
+            subprocess.run([ffmpeg_path(), "-loglevel", "error", "-y", "-i", path, "-ac", "2",
+                            "-ar", str(sr), wav], check=True)
+            y, _ = librosa.load(wav, sr=sr, mono=False)
+    if y.ndim == 1:
+        y = np.stack([y, y])
+    return y.astype(np.float32), sr
+
+
 def _templates():
     chords, rows, priors = [], [], []
     for root in range(12):
@@ -117,16 +135,16 @@ def _detect_key(labels, chords, beat_chroma, active):
     return best
 
 
-def _bass_for(root, quality, bass_vec):
+def _bass_for(root, quality, bass_vec, tone_ratio=1.4, other_ratio=2.5):
     """Return a slash-bass pitch class, or None if the root is in the bass."""
     b = bass_vec / (bass_vec.max() + 1e-9)
     bpc = int(np.argmax(b))
     if bpc == root:
         return None
     ratio = b[bpc] / (b[root] + 1e-9)
-    if bpc in chord_tones(root, quality) and ratio > 1.4:
+    if bpc in chord_tones(root, quality) and ratio > tone_ratio:
         return bpc
-    if ratio > 2.5:  # strong pedal / non-chord-tone bass, e.g. 4/5
+    if ratio > other_ratio:  # strong pedal / non-chord-tone bass, e.g. 4/5
         return bpc
     return None
 
