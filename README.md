@@ -102,6 +102,22 @@ You'll still fix bars. Known weak spots:
 - **Phrase grouping** assumes 4-bar phrases. Odd-length sections (a 2-bar turnaround, a 6-bar
   bridge) can shift the grid. Use the line tools (duplicate / insert / delete / + bar) to fix it.
 
+## Mac app (recommended on a Mac)
+
+Double-click **Build Number Chart.command** in this folder (or run `bash macos/build_dmg.sh`). In
+about 5 minutes you get `dist/Number Chart.dmg`. Open it and drag Number Chart to Applications. The
+app carries its own Python, ffmpeg and Deno; nothing else needs installing. It's built for the Mac it's
+built on (Apple Silicon or Intel). Each friend should build their own, or the first launch from
+someone else's DMG needs right-click → Open, because it isn't Apple-notarized.
+
+The app lives in the **menu bar** (a **145** icon) and opens Number Chart in your browser. The menu
+has *Open*, *Connect an iPad…*, the iPad address, *Show Charts in Finder* and *Quit*. Charts are kept in
+`~/Library/Application Support/Number Chart/library`. yt-dlp updates itself at each launch.
+
+**iPad:** open *Connect an iPad…*, scan the QR code with the iPad's camera, then in Safari use
+Share → **Add to Home Screen**. The iPad uses your Mac over Wi-Fi, so it works while the Mac is awake,
+running Number Chart, and on the same network. Anyone on that Wi-Fi can open it, so stick to networks you trust.
+
 ## Install
 
 You need **Python 3.10+**, and that's it. ffmpeg and Deno (which the YouTube downloader needs) are

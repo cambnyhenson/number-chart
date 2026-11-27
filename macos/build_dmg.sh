@@ -33,13 +33,21 @@ step "Getting a standalone Python $PYVER"
 export UV_PYTHON_PREFERENCE=only-managed
 uv python install "$PYVER"
 PYBIN="$(uv python find "$PYVER")"
-PYHOME="$(cd "$(dirname "$PYBIN")/.." && pwd)"
+PYHOME="$(cd "$(dirname "$PYBIN")/.." && pwd -P)"   # -P: the real folder, not uv's shortcut to it
+# A Python that something pip-installed into (e.g. an older version of this script) gets a clean reinstall.
+if [ ! -f "$(ls -d "$PYHOME"/lib/python3*/ | head -1)EXTERNALLY-MANAGED" ]; then
+  echo "Resetting uv's Python $PYVER to a clean copy"
+  uv python install --reinstall "$PYVER"
+  PYBIN="$(uv python find "$PYVER")"
+  PYHOME="$(cd "$(dirname "$PYBIN")/.." && pwd -P)"
+fi
 echo "Python home: $PYHOME"
 
 step "Assembling $APPNAME.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$RES/app"
-cp -R "$PYHOME" "$RES/python"
+ditto "$PYHOME" "$RES/python"            # real files, so the app carries its own Python
+[ -L "$RES/python" ] && { echo "Python copy is a link, not files: stopping"; exit 1; }
 rm -f "$RES"/python/lib/python3*/EXTERNALLY-MANAGED
 PY="$RES/python/bin/python3"
 "$PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
@@ -99,6 +107,10 @@ import subprocess
 print("librosa", librosa.__version__, "| yt-dlp", yt_dlp.version.__version__)
 print("ffmpeg ->", imageio_ffmpeg.get_ffmpeg_exe())
 print("deno   ->", subprocess.run([find_deno_bin(), "--version"], capture_output=True, text=True).stdout.split("\n")[0])
+import sys
+assert ".app/Contents/Resources/python" in sys.prefix, f"Python is outside the app: {sys.prefix}"
+assert ".app/" in imageio_ffmpeg.get_ffmpeg_exe() and ".app/" in find_deno_bin(), "ffmpeg/deno outside the app"
+print("everything is inside the app: OK")
 PYTEST
 
 step "Signing (ad-hoc, for this Mac)"

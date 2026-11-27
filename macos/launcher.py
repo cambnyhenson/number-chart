@@ -28,7 +28,7 @@ for d in (LIB, PYLIB):
 sys.path.insert(0, str(PYLIB))
 HERE = Path(__file__).resolve().parent
 sys.path.insert(1, str(HERE))
-os.chdir(HERE)
+os.chdir(SUPPORT)   # never the app's own folder: it can vanish if the app is moved or updated while running
 os.environ["NUMBERCHART_LIBRARY"] = str(LIB)
 os.environ["NUMBERCHART_LAN"] = "1"
 
@@ -37,12 +37,26 @@ sys.stdout = sys.stderr = _log
 print(f"\n=== Number Chart starting {time.ctime()} ===")
 
 
-def port_in_use_by_us(port: int) -> bool:
+def running_instance(port: int):
+    """Info from a Number Chart already serving on this port, or None."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=1.5) as r:
-            return "lan_url" in json.loads(r.read())
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/info", timeout=3) as r:
+            info = json.loads(r.read())
+            return info if "lan_url" in info else None
     except Exception:  # noqa: BLE001
-        return False
+        return None
+
+
+def stop_instance(port: int):
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/shutdown", method="POST")
+        urllib.request.urlopen(req, timeout=3).read()
+    except Exception:  # noqa: BLE001
+        pass
+    for _ in range(50):  # wait for the port to free up
+        time.sleep(0.1)
+        if running_instance(port) is None:
+            return
 
 
 def free_port(start: int = 8765) -> int:
@@ -85,10 +99,15 @@ def update_ytdlp():
 
 
 def main():
-    # Already running? Just open it.
-    if port_in_use_by_us(8765):
-        webbrowser.open("http://localhost:8765")
-        return
+    # Already running? If it's this same, healthy copy, just open it. If it's an older copy, or one
+    # whose files were moved/deleted while it ran (e.g. started from the DMG, then ejected), replace it.
+    other = running_instance(8765)
+    if other:
+        if other.get("files_ok") and other.get("app_dir") == str(HERE):
+            webbrowser.open("http://localhost:8765")
+            return
+        print("replacing a stale running copy:", other.get("app_dir"))
+        stop_instance(8765)
 
     port = free_port()
     import uvicorn

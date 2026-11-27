@@ -272,7 +272,18 @@ def info(request: Request):
     port = request.url.port or 80
     lan_open = os.environ.get("HOST", "127.0.0.1") not in ("127.0.0.1", "localhost") or os.environ.get("NUMBERCHART_LAN") == "1"
     return {"lan_url": f"http://{ip}:{port}" if ip else None, "lan_open": lan_open,
-            "library": str(LIB)}
+            "library": str(LIB), "app_dir": str(ROOT),
+            # False when this copy's files were deleted or moved out from under it while running
+            "files_ok": (ROOT / "static" / "index.html").exists()}
+
+
+@app.post("/api/shutdown")
+def shutdown(request: Request):
+    """Lets a freshly opened copy of the Mac app replace an old or broken one. Only from this Mac."""
+    if request.client is None or request.client.host not in ("127.0.0.1", "::1"):
+        raise HTTPException(403, "only from this computer")
+    threading.Timer(0.3, lambda: os._exit(0)).start()
+    return {"ok": True}
 
 
 @app.get("/api/qr.svg")
