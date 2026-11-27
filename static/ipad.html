@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Use Number Chart on your iPad</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <style>
+    :root { --ink: #17140f; --muted: #8b857a; --accent: #c2541f; --paper: #fffdf8; --bg: #efebe3; }
+    body { margin: 0; background: var(--bg); color: var(--ink);
+      font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 560px; margin: 40px auto; background: var(--paper); border-radius: 18px; padding: 28px;
+      box-shadow: 0 10px 40px rgba(0,0,0,.08); }
+    h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -.02em; }
+    .sub { color: var(--muted); margin: 0 0 20px; }
+    .qr { display: flex; justify-content: center; margin: 10px 0 18px; }
+    .qr img { width: 260px; height: 260px; border-radius: 12px; }
+    .url { text-align: center; font-size: 24px; font-weight: 800; letter-spacing: -.01em; user-select: all;
+      background: var(--bg); border-radius: 12px; padding: 12px; margin-bottom: 20px; }
+    ol { padding-left: 22px; } li { margin: 8px 0; }
+    .warn { background: #fdecee; color: #8e1b1b; border-radius: 12px; padding: 14px; }
+    .note { color: var(--muted); font-size: 14px; margin-top: 18px; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Use it on your iPad</h1>
+  <p class="sub">Your Mac does the charting; the iPad shows the charts.</p>
+  <div id="body">Looking up this Mac's address…</div>
+  <p class="note"><a href="/">← Back to Number Chart</a></p>
+</main>
+<script>
+fetch("/api/info").then(r => r.json()).then(info => {
+  const el = document.getElementById("body");
+  if (!info.lan_url) {
+    el.innerHTML = `<div class="warn">This Mac isn't on a network right now. Connect it to Wi-Fi (or Ethernet) and reload this page.</div>`;
+    return;
+  }
+  if (!info.lan_open) {
+    el.innerHTML = `<div class="warn">The app is only listening on this Mac. Start it with
+      <code>HOST=0.0.0.0 ./run.sh</code> (or use the Number Chart Mac app, which does this for you), then reload.</div>`;
+    return;
+  }
+  el.innerHTML = `
+    <div class="qr"><img alt="QR code" src="/api/qr.svg?text=${encodeURIComponent(info.lan_url)}"></div>
+    <div class="url">${info.lan_url}</div>
+    <ol>
+      <li>Put the iPad on the <b>same Wi-Fi</b> as this Mac.</li>
+      <li>Point the iPad's <b>Camera</b> at the code (or type the address into <b>Safari</b>).</li>
+      <li>In Safari, tap <b>Share</b> → <b>Add to Home Screen</b>. It gets its own icon and opens full screen.</li>
+    </ol>
+    <p class="note">The iPad works while this Mac is awake and Number Chart is running. Anyone on the same Wi-Fi
+      can open this address, so use it on networks you trust. Set your Mac to not sleep (System Settings →
+      Energy) if you want the iPad to always connect.</p>`;
+});
+</script>
+</body>
+</html>

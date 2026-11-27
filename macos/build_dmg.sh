@@ -1,0 +1,119 @@
+#!/bin/bash
+# Build "Number Chart.app" and "Number Chart.dmg" on a Mac.
+#
+#   bash macos/build_dmg.sh
+#
+# Needs only an internet connection: it installs uv (a Python manager) if missing, puts a private,
+# relocatable copy of Python inside the app, installs everything the app needs into it (including
+# ffmpeg and Deno), signs it ad-hoc, and wraps it in a DMG. Output: dist/Number Chart.dmg
+# The app is built for this Mac's chip (Apple Silicon or Intel).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+OUT="$ROOT/dist"
+mkdir -p "$OUT"
+LOG="$OUT/build.log"
+exec > >(tee "$LOG") 2>&1
+step() { echo; echo "==> $*"; }
+
+PYVER=3.12
+APPNAME="Number Chart"
+APP="$OUT/$APPNAME.app"
+RES="$APP/Contents/Resources"
+
+step "Checking for uv"
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v uv >/dev/null 2>&1; then
+  curl -LsSf https://astral.sh/uv/install.sh | sh
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+uv --version
+
+step "Getting a standalone Python $PYVER"
+export UV_PYTHON_PREFERENCE=only-managed
+uv python install "$PYVER"
+PYBIN="$(uv python find "$PYVER")"
+PYHOME="$(cd "$(dirname "$PYBIN")/.." && pwd)"
+echo "Python home: $PYHOME"
+
+step "Assembling $APPNAME.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$RES/app"
+cp -R "$PYHOME" "$RES/python"
+rm -f "$RES"/python/lib/python3*/EXTERNALLY-MANAGED
+PY="$RES/python/bin/python3"
+"$PY" -m ensurepip --upgrade >/dev/null 2>&1 || true
+
+cp -R "$ROOT/numberchart" "$ROOT/static" "$ROOT/app.py" "$RES/app/"
+cp "$ROOT/macos/launcher.py" "$ROOT/macos/menubar.png" "$RES/app/"
+find "$RES/app" -name "__pycache__" -prune -exec rm -rf {} +
+
+step "Installing libraries into the app (a few minutes the first time)"
+"$PY" -m pip install --no-warn-script-location --disable-pip-version-check -q --upgrade pip
+"$PY" -m pip install --no-warn-script-location --disable-pip-version-check -q -r "$ROOT/requirements.txt" rumps
+
+step "Launcher and Info.plist"
+cat > "$APP/Contents/MacOS/NumberChart" <<'SH'
+#!/bin/bash
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+exec "$DIR/Resources/python/bin/python3" "$DIR/Resources/app/launcher.py"
+SH
+chmod +x "$APP/Contents/MacOS/NumberChart"
+
+VERSION="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)"
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>$APPNAME</string>
+  <key>CFBundleDisplayName</key><string>$APPNAME</string>
+  <key>CFBundleIdentifier</key><string>com.ozarkmountainai.numberchart</string>
+  <key>CFBundleExecutable</key><string>NumberChart</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>1.0.$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Number Chart serves your charts to your iPad on the same Wi-Fi.</string>
+</dict></plist>
+PLIST
+
+step "App icon"
+ICONSET="$OUT/AppIcon.iconset"
+rm -rf "$ICONSET"; mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+  sips -z $s $s "$ROOT/macos/AppIcon-1024.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  d=$((s * 2))
+  sips -z $d $d "$ROOT/macos/AppIcon-1024.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
+rm -rf "$ICONSET"
+
+step "Smoke test: the bundled Python can load everything"
+"$PY" - <<'PYTEST'
+import librosa, soundfile, fastapi, uvicorn, yt_dlp, rumps, segno, imageio_ffmpeg
+from deno import find_deno_bin
+import subprocess
+print("librosa", librosa.__version__, "| yt-dlp", yt_dlp.version.__version__)
+print("ffmpeg ->", imageio_ffmpeg.get_ffmpeg_exe())
+print("deno   ->", subprocess.run([find_deno_bin(), "--version"], capture_output=True, text=True).stdout.split("\n")[0])
+PYTEST
+
+step "Signing (ad-hoc, for this Mac)"
+codesign --force --deep --sign - "$APP" 2>&1 | tail -3 || echo "(signing warnings above are usually harmless)"
+
+step "Making the DMG"
+STAGE="$OUT/dmg-stage"
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+rm -f "$OUT/$APPNAME.dmg"
+hdiutil create -volname "$APPNAME" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$APPNAME.dmg" >/dev/null
+rm -rf "$STAGE"
+
+step "Done"
+du -sh "$APP" "$OUT/$APPNAME.dmg"
+echo "DMG: $OUT/$APPNAME.dmg"
+echo "BUILD_OK"

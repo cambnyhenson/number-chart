@@ -13,8 +13,8 @@ import threading
 import time
 from pathlib import Path
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from numberchart import analyze, make_chart
@@ -251,6 +251,37 @@ def cancel_import(job_id: str):
 def remove_import(job_id: str):
     IMPORTS.remove(job_id)
     return {"ok": True}
+
+
+# ---------- connecting other devices (iPad / phone) ----------
+def _lan_ip() -> str | None:
+    import socket
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))  # no packet is sent; just picks the Wi-Fi/Ethernet interface
+        ip = s.getsockname()[0]
+        s.close()
+        return None if ip.startswith("127.") else ip
+    except OSError:
+        return None
+
+
+@app.get("/api/info")
+def info(request: Request):
+    ip = _lan_ip()
+    port = request.url.port or 80
+    lan_open = os.environ.get("HOST", "127.0.0.1") not in ("127.0.0.1", "localhost") or os.environ.get("NUMBERCHART_LAN") == "1"
+    return {"lan_url": f"http://{ip}:{port}" if ip else None, "lan_open": lan_open,
+            "library": str(LIB)}
+
+
+@app.get("/api/qr.svg")
+def qr(text: str):
+    import io
+    import segno
+    buf = io.BytesIO()
+    segno.make(text, error="m").save(buf, kind="svg", scale=10, border=2, dark="#16130f", light="#ffffff")
+    return Response(buf.getvalue(), media_type="image/svg+xml")
 
 
 app.mount("/", StaticFiles(directory=ROOT / "static", html=True), name="static")
