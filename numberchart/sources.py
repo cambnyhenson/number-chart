@@ -77,13 +77,37 @@ def resolve(text: str) -> dict:
     return {"name": name or f"Song list ({len(items)})", "items": items}
 
 
+def single_song_url(url: str) -> str:
+    """A link to one video stays one video. YouTube adds `&list=…` when you copy a song from a playlist
+    or Mix; following that list is how one Johnny Cash song turned into 300."""
+    from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+    u = urlparse(url)
+    host = u.netloc.lower()
+    if "youtube.com" in host and u.path == "/watch":
+        q = parse_qs(u.query)
+        if "v" in q:
+            return urlunparse(u._replace(query=urlencode({"v": q["v"][0]})))
+    if host.endswith("youtu.be"):
+        return urlunparse(u._replace(query=""))
+    if "soundcloud.com" in host and "/sets/" not in u.path:
+        return urlunparse(u._replace(query=""))  # ?in=sets/… is the same trick on SoundCloud
+    return url
+
+
 def _resolve_url(url: str) -> dict:
     m = SPOTIFY_RE.search(url)
     if m:
         return _resolve_spotify(m.group(1), m.group(2))
+    url = single_song_url(url)
+    from urllib.parse import parse_qs, urlparse
+    lst = parse_qs(urlparse(url).query).get("list", [""])[0]
+    if lst.startswith("RD"):
+        raise SourceError("That's a YouTube Mix. Mixes are endless auto-generated radio, not a playlist. "
+                          "Paste a single song's link, or a real playlist.")
     import yt_dlp
     try:
-        with yt_dlp.YoutubeDL(_ydl_opts(noplaylist=False, extract_flat="in_playlist")) as ydl:
+        # noplaylist: if a link is both a video and a playlist, take just the video
+        with yt_dlp.YoutubeDL(_ydl_opts(noplaylist=True, extract_flat="in_playlist")) as ydl:
             info = ydl.extract_info(url, download=False)
     except Exception as e:  # noqa: BLE001
         raise SourceError(f"Couldn't read that link: {_short(e)}")

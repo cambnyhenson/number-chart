@@ -19,6 +19,7 @@ from . import engine
 from . import sources
 
 ACTIVE = ("queued", "downloading", "charting")
+CONFIRM_OVER = 40  # bigger imports ask first
 JUNK = re.compile(r"\s*[\(\[\{][^\)\]\}]*(official|audio|video|lyric|visuali[sz]er|hd|hq|4k|remaster|live|mv)[^\)\]\}]*[\)\]\}]",
                   re.I)
 
@@ -52,8 +53,10 @@ class ImportManager:
         threading.Thread(target=self._worker, daemon=True).start()
 
     # ---------- public ----------
-    def create(self, text: str, beats: int = 4, bpm: float | None = None) -> dict:
+    def create(self, text: str, beats: int = 4, bpm: float | None = None, confirm: bool = False) -> dict:
         resolved = sources.resolve(text)
+        if len(resolved["items"]) > CONFIRM_OVER and not confirm:
+            return {"needs_confirm": True, "count": len(resolved["items"]), "name": resolved["name"]}
         job = {
             "id": f"imp{int(time.time() * 1000) % 10**10}",
             "name": resolved["name"], "created": time.time(), "beats": beats, "bpm": bpm,

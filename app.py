@@ -228,7 +228,8 @@ IMPORTS = ImportManager(LIB, _new_dir, SETS_LOCK, _read_sets, _write_sets)
 def create_import(payload: dict = Body(...)):
     try:
         return IMPORTS.create(payload.get("text", ""), int(payload.get("beats") or 4),
-                              float(payload["bpm"]) if payload.get("bpm") else None)
+                              float(payload["bpm"]) if payload.get("bpm") else None,
+                              confirm=bool(payload.get("confirm")))
     except SourceError as e:
         raise HTTPException(400, str(e))
 

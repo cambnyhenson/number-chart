@@ -857,7 +857,15 @@ $("#autoForm").onsubmit = async e => {
     if (!text) { $("#upStatus").textContent = "Paste a link or a list of songs"; return; }
     $("#upGo").disabled = true; $("#upStatus").textContent = "Reading the list…";
     try {
-      const job = await api("/api/imports", {method: "POST", json: {text, beats: +$("#upBeats").value, bpm: $("#upBpm").value || null}});
+      const body = {text, beats: +$("#upBeats").value, bpm: $("#upBpm").value || null};
+      let job = await api("/api/imports", {method: "POST", json: body});
+      if (job.needs_confirm) {
+        if (!confirm(`“${job.name}” has ${job.count} songs. Chart all ${job.count}? That can take hours.`)) {
+          $("#upStatus").textContent = "Cancelled. Paste a single song's link to chart just that song.";
+          $("#upGo").disabled = false; return;
+        }
+        job = await api("/api/imports", {method: "POST", json: {...body, confirm: true}});
+      }
       $("#autoDlg").close();
       toast(`${job.items.length} song${job.items.length === 1 ? "" : "s"} queued`);
       S.tab = "imports"; go("#/");
