@@ -311,7 +311,11 @@ if __name__ == "__main__":
     boot()
     try:
         main()
-    except Exception:  # noqa: BLE001
+    except (KeyboardInterrupt, GeneratorExit):
+        raise
+    except BaseException as exc:  # noqa: BLE001  (SystemExit too: a bad version can call exit())
+        if isinstance(exc, SystemExit) and exc.code in (0, None):
+            raise
         import traceback
         traceback.print_exc()
         if BOOTED:  # a downloaded version failed to start: mark it bad and fall back to the bundled one
