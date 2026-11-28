@@ -54,6 +54,9 @@ PY="$RES/python/bin/python3"
 
 cp -R "$ROOT/numberchart" "$ROOT/static" "$ROOT/app.py" "$RES/app/"
 cp "$ROOT/macos/launcher.py" "$ROOT/macos/menubar.png" "$RES/app/"
+cp "$ROOT/VERSION" "$RES/app/VERSION" 2>/dev/null || echo "dev" > "$RES/app/VERSION"
+mkdir -p "$RES/app/macos" && cp "$ROOT/macos/SHELL_VERSION" "$RES/app/macos/SHELL_VERSION"
+echo "Version: $(cat "$RES/app/VERSION")"
 find "$RES/app" -name "__pycache__" -prune -exec rm -rf {} +
 
 step "Installing libraries into the app (a few minutes the first time)"

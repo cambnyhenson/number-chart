@@ -8,6 +8,8 @@ if [ ! -d .venv ]; then
   $PY -m venv .venv
   .venv/bin/pip install --upgrade pip -q
 fi
+# Get the latest version of the app itself (if this folder is a git clone)
+if [ -d .git ] && command -v git >/dev/null; then git pull --ff-only -q 2>/dev/null && echo "Up to date: $(git log -1 --format='%h %cd' --date=short)"; fi
 # Keep dependencies current (fast when nothing changed). yt-dlp updates often to keep up with YouTube.
 .venv/bin/pip install -q -r requirements.txt || echo "(couldn't check for updates, starting anyway)"
 .venv/bin/pip install -q -U "yt-dlp[default]" || true

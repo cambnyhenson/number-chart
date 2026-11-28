@@ -385,6 +385,15 @@ def shutdown(request: Request):
     return {"ok": True}
 
 
+@app.get("/api/version")
+def version():
+    from numberchart import updater
+    sha, date = updater.read_version(ROOT)
+    st = updater.STATE
+    return {"version": sha, "date": date, "status": st["status"], "pending": st.get("pending"),
+            "latest": st.get("latest"), "error": st.get("error"), "checked": st.get("checked")}
+
+
 @app.get("/api/remote")
 def remote_status(request: Request):
     from numberchart import remote

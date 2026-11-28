@@ -115,6 +115,12 @@ async function showLibrary() {
   if (S.tab === "training") renderTraining();
   renderChartList(); renderSetList();
   pollImports();
+  api("/api/version").then(v => {
+    const ver = v.version ? `Version ${v.version.slice(0, 7)}${v.date ? " · " + v.date.slice(0, 10) : ""}` : "Development version";
+    const upd = v.status === "ready" ? " · Update ready: choose Restart to Update in the Mac's menu bar"
+      : v.status === "needs_rebuild" ? " · A new version needs a rebuild" : "";
+    $("#verLine").textContent = ver + upd;
+  }).catch(() => {});
 }
 $$(".tabs button").forEach(b => b.onclick = () => { S.tab = b.dataset.tab; showLibrary(); });
 $("#search").oninput = renderChartList;
