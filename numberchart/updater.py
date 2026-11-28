@@ -147,6 +147,7 @@ def download(support: Path, sha: str) -> Path:
     url = f"https://codeload.github.com/{REPO}/tar.gz/{sha}"
     data = urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120).read()
     dest = code_dir_for(support, sha)
+    (support / "code").mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(dir=support / "code", prefix=".dl-"))
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
         for m in tf.getmembers():

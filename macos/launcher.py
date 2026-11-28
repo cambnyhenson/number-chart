@@ -174,10 +174,9 @@ def main():
         time.sleep(0.1)
     if not server.started:
         raise RuntimeError("server didn't start")
+    import rumps   # before marking healthy, so a broken menu bar counts as a failed start
     updater.mark_healthy(SUPPORT, running_sha)   # this version works: no rollback next time
     webbrowser.open(local)
-
-    import rumps
 
     ip = lan_ip()
     ipad_url = f"http://{ip}:{port}" if ip else "not on a network"
