@@ -367,13 +367,37 @@ def info(request: Request):
             "files_ok": (ROOT / "static" / "index.html").exists()}
 
 
+def _from_this_mac(request: Request) -> bool:
+    """True only for requests made on this Mac. Tailscale Serve forwards remote devices through
+    localhost, but it labels them with Tailscale-User-* / X-Forwarded-For headers."""
+    if request.client is None or request.client.host not in ("127.0.0.1", "::1"):
+        return False
+    h = request.headers
+    return not (h.get("tailscale-user-login") or h.get("x-forwarded-for") or h.get("tailscale-headers-info"))
+
+
 @app.post("/api/shutdown")
 def shutdown(request: Request):
     """Lets a freshly opened copy of the Mac app replace an old or broken one. Only from this Mac."""
-    if request.client is None or request.client.host not in ("127.0.0.1", "::1"):
+    if not _from_this_mac(request):
         raise HTTPException(403, "only from this computer")
     threading.Timer(0.3, lambda: os._exit(0)).start()
     return {"ok": True}
+
+
+@app.get("/api/remote")
+def remote_status(request: Request):
+    from numberchart import remote
+    return remote.status(request.url.port or 8765)
+
+
+@app.post("/api/remote/on")
+def remote_on(request: Request):
+    """Turn on Tailscale Serve for this app. Only from this Mac itself."""
+    if not _from_this_mac(request):
+        raise HTTPException(403, "Turn this on from the Mac itself.")
+    from numberchart import remote
+    return remote.turn_on(request.url.port or 8765)
 
 
 @app.get("/api/qr.svg")

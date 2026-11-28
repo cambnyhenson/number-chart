@@ -21,6 +21,10 @@
     .warn { background: #fdecee; color: #8e1b1b; border-radius: 12px; padding: 14px; }
     .note { color: var(--muted); font-size: 14px; margin-top: 18px; }
     a { color: var(--accent); }
+    .h2 { font-size: 20px; margin: 30px 0 6px; padding-top: 22px; border-top: 1px solid #e3ddd2; }
+    .btn { display: inline-block; background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 10px 16px;
+      font: 600 15px -apple-system, sans-serif; cursor: pointer; text-decoration: none; }
+    .ok { background: #edf7ee; color: #1b5e20; border-radius: 12px; padding: 12px; }
   </style>
 </head>
 <body>
@@ -28,6 +32,8 @@
   <h1>Use it on your iPad</h1>
   <p class="sub">Your Mac does the charting; the iPad shows the charts.</p>
   <div id="body">Looking up this Mac's address…</div>
+  <h2 class="h2">Away from home</h2>
+  <div id="remote">Checking Tailscale…</div>
   <p class="note"><a href="/">← Back to Number Chart</a></p>
 </main>
 <script>
@@ -54,6 +60,45 @@ fetch("/api/info").then(r => r.json()).then(info => {
       can open this address, so use it on networks you trust. Set your Mac to not sleep (System Settings →
       Energy) if you want the iPad to always connect.</p>`;
 });
+
+async function renderRemote() {
+  const el = document.getElementById("remote");
+  let st;
+  try { st = await (await fetch("/api/remote")).json(); } catch { el.textContent = ""; return; }
+  const onThisMac = ["localhost", "127.0.0.1"].includes(location.hostname) && !location.hostname.endsWith(".ts.net");
+  if (st.serving && st.url) {
+    el.innerHTML = `<div class="ok">Remote access is on. Your iPad (signed in to Tailscale) can use this from any Wi-Fi or cellular connection.</div>
+      <div class="qr"><img alt="QR code" src="/api/qr.svg?text=${encodeURIComponent(st.url)}"></div>
+      <div class="url">${st.url}</div>
+      <p class="note">Open it in Safari on the iPad, then Share → Add to Home Screen. Use this address at home too; it works everywhere.
+      The Mac has to be awake with Number Chart running.</p>`;
+    return;
+  }
+  const steps = `<ol>
+      <li>Install <b>Tailscale</b> on this Mac and on your iPad (both App Store, free) and sign in to the <b>same account</b> on both.</li>
+      <li>Come back here and tap <b>Turn on remote access</b>.</li>
+      <li>Open the address it shows on your iPad and Add to Home Screen.</li></ol>
+    <p class="note">Tailscale is a private network between your own devices. Nothing is opened to the public internet.</p>`;
+  if (!st.installed || !st.running) {
+    el.innerHTML = (st.installed ? `<p>Tailscale is installed but not connected. Open it and sign in.</p>` : "") + steps;
+    return;
+  }
+  el.innerHTML = `<p>Tailscale is connected${st.host ? ` as <b>${st.host}</b>` : ""}. One step left:</p>` +
+    (onThisMac ? `<button class="btn" id="rOn">Turn on remote access</button><p id="rMsg" class="note"></p>`
+               : `<p>Open this page <b>on the Mac</b> to turn it on.</p>`);
+  const b = document.getElementById("rOn");
+  if (b) b.onclick = async () => {
+    b.disabled = true; document.getElementById("rMsg").textContent = "Turning on…";
+    const r = await (await fetch("/api/remote/on", {method: "POST"})).json();
+    if (r.consent_url) {
+      document.getElementById("rMsg").innerHTML = `Tailscale needs you to allow HTTPS for your account first.
+        <a href="${r.consent_url}" target="_blank">Open the Tailscale page</a>, approve it, then tap the button again.`;
+      b.disabled = false; window.open(r.consent_url, "_blank");
+    } else if (r.error) { document.getElementById("rMsg").textContent = r.error; b.disabled = false; }
+    else renderRemote();
+  };
+}
+renderRemote();
 </script>
 </body>
 </html>

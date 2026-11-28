@@ -142,6 +142,16 @@ has *Open*, *Connect an iPad…*, the iPad address, *Show Charts in Finder* and 
 Share → **Add to Home Screen**. The iPad uses your Mac over Wi-Fi, so it works while the Mac is awake,
 running Number Chart, and on the same network. Anyone on that Wi-Fi can open it, so stick to networks you trust.
 
+### Use it from anywhere (Tailscale)
+
+Install [Tailscale](https://tailscale.com) (free for personal use) on the Mac and the iPad, signed in to the same
+account. Then choose **Turn On Remote Access…** in the menu-bar icon, or the button on the *Use on iPad* page. The
+first time, Tailscale asks you to approve HTTPS for your account. You get a private address like
+`https://your-mac.your-tailnet.ts.net` that works on any Wi-Fi or cellular connection. Only devices signed in to
+your Tailscale account can open it, and nothing is exposed to the public internet. The Mac still does the
+charting, so it has to be awake with Number Chart running: turn on *Prevent automatic sleeping* and *Wake for network
+access* in System Settings → Energy, and add Number Chart to Login Items.
+
 ## Install
 
 You need **Python 3.10+**, and that's it. ffmpeg and Deno (which the YouTube downloader needs) are

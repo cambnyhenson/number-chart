@@ -145,21 +145,55 @@ def main():
             super().__init__("Number Chart", icon=str(icon) if icon.exists() else None,
                              title=None if icon.exists() else "145", template=True, quit_button=None)
             self.ipad_item = rumps.MenuItem(f"iPad: {ipad_url}")
+            self.remote_item = rumps.MenuItem("Anywhere: checking…")
+            self.remote_btn = rumps.MenuItem("Turn On Remote Access…", callback=self.remote_on)
             self.menu = [
                 rumps.MenuItem("Open Number Chart", callback=lambda _: webbrowser.open(local)),
                 rumps.MenuItem("Connect an iPad…", callback=lambda _: webbrowser.open(local + "/ipad.html")),
                 self.ipad_item,
+                self.remote_item,
+                self.remote_btn,
                 None,
                 rumps.MenuItem("Show Charts in Finder", callback=lambda _: subprocess.run(["open", str(LIB)])),
                 rumps.MenuItem("Show Log", callback=lambda _: subprocess.run(["open", "-a", "Console", str(LOG)])),
                 None,
                 rumps.MenuItem("Quit Number Chart", callback=self.quit),
             ]
+            self.refresh_ip(None)
 
         @rumps.timer(30)
         def refresh_ip(self, _):
             new_ip = lan_ip()
             self.ipad_item.title = f"iPad: http://{new_ip}:{port}" if new_ip else "iPad: not on a network"
+            from numberchart import remote
+            st = remote.status(port)
+            if st["serving"]:
+                self.remote_item.title = f"Anywhere: {st['url']}"
+                self.remote_btn.title = "Remote Access Is On"
+                self.remote_btn.set_callback(None)
+            else:
+                self.remote_item.title = ("Anywhere: off" if st["running"] else
+                                          "Anywhere: needs Tailscale" if not st["installed"] else
+                                          "Anywhere: open Tailscale and sign in")
+                self.remote_btn.title = "Turn On Remote Access…" if st["running"] else "Set Up Remote Access…"
+                self.remote_btn.set_callback(self.remote_on)
+
+        def remote_on(self, _):
+            from numberchart import remote
+            st = remote.status(port)
+            if not st["running"]:  # walk them through installing / signing in
+                webbrowser.open(local + "/ipad.html#remote")
+                return
+            r = remote.turn_on(port)
+            if r.get("consent_url"):
+                rumps.alert("One-time approval", "Tailscale will open a page asking to allow HTTPS for your account. "
+                            "Approve it, then choose Turn On Remote Access again.")
+                webbrowser.open(r["consent_url"])
+            elif r.get("url"):
+                rumps.notification("Number Chart", "Remote access is on", r["url"])
+                self.refresh_ip(None)
+            else:
+                rumps.alert("Couldn't turn on remote access", r.get("error", "Unknown error"))
 
         def quit(self, _):
             server.should_exit = True
