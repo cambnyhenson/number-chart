@@ -335,7 +335,7 @@ function renderChart() {
   sheet.style.setProperty("--fs", prefs.fs + "px");
   sheet.innerHTML = "";
 
-  const meta = [`Key of ${keyName(c.key)}`, c.tempo ? `${Math.round(c.tempo)} bpm` : null, `${c.beats_per_bar}/4`]
+  const meta = [`Key of ${keyName(c.key)}`, c.tempo ? `${Math.round(c.tempo)} bpm` : null, c.meter || `${c.beats_per_bar}/4`]
     .filter(Boolean).join("  ·  ");
   sheet.append(h("div", {class: "sheet-head"},
     h("div", {}, h("div", {class: "st", text: c.title}), c.artist ? h("div", {class: "sa", text: c.artist}) : null),
@@ -756,7 +756,7 @@ $("#menuBtn").onclick = () => {
   const c = S.chart;
   $("#menuTitle").textContent = c.title;
   $("#mTitle").value = c.title; $("#mArtist").value = c.artist || "";
-  $("#mTempo").value = c.tempo ? Math.round(c.tempo) : ""; $("#mBeats").value = String(c.beats_per_bar);
+  $("#mTempo").value = c.tempo ? Math.round(c.tempo) : ""; $("#mBeats").value = c.meter || `${c.beats_per_bar}/4`;
   $("#mNotes").value = c.notes || "";
   $("#mRe").disabled = !c.has_audio;
   syncVerify();
@@ -787,7 +787,11 @@ $("#mRechart").onclick = async () => {
 $("#mTitle").oninput = e => { S.chart.title = e.target.value; $("#chartTitle").textContent = e.target.value; save(); };
 $("#mArtist").oninput = e => { S.chart.artist = e.target.value; save(); };
 $("#mTempo").oninput = e => { S.chart.tempo = +e.target.value || 0; save(); };
-$("#mBeats").onchange = e => { S.chart.beats_per_bar = +e.target.value; save(); };
+$("#mBeats").onchange = e => {
+  const m = e.target.value;
+  S.chart.meter = m; S.chart.beats_per_bar = { "4/4": 4, "3/4": 3, "2/4": 2, "6/8": 2, "12/8": 4 }[m] || 4;
+  save(); renderChart();
+};
 $("#mNotes").oninput = e => { S.chart.notes = e.target.value; save(); };
 $("#menuDlg").addEventListener("close", () => renderChart());
 
@@ -1017,8 +1021,41 @@ async function renderTraining() {
           !(c.has_audio || c.has_features) ? h("div", {class: "imp-err", text: "No audio, so it can't be used for learning"}) : null))))
       : h("p", {class: "hint", text: "None yet. Auto Chart a song, fix every bar, then open the chart's ⋯ menu and tap Mark as verified. 20–30 songs is a good start; 3 is the minimum."})));
 
+  // reference songs (McGill Billboard)
+  const R = tr.reference;
+  if (R) {
+    const left = R.available - R.done - R.failed;
+    const rc = h("div", {class: "imp-card"},
+      h("div", {class: "tg-title", text: `Reference songs · ${R.done} ready`}),
+      h("p", {class: "hint", text: "Expert chord charts of about 740 Billboard hits (1958–1991), with key changes, 12/8 and odd bars marked. The app finds each recording on YouTube, checks the chart really lines up with it, and keeps only the chart and what the AI heard (no audio). About 1–2 minutes a song; your own imports always go first. Your charts still count for at least half of what it learns."}));
+    if (R.running) {
+      const cur = R.current;
+      rc.append(h("p", {class: "hint", text: R.waiting_for_imports ? "Waiting for your imports to finish…"
+          : cur ? `Now: ${cur.title} (${cur.artist}) · ${cur.step}` : "Starting…"}),
+        h("p", {class: "hint", text: `${R.done} of ${R.wanted} done${R.failed ? ` · ${R.failed} skipped` : ""}`}),
+        h("div", {class: "imp-actions"}, h("button", {onclick: async () => { await api("/api/reference/stop", {method: "POST"}); renderTraining(); }}, "Pause")));
+    } else if (left > 0) {
+      const add = n => async () => {
+        try { await api("/api/reference/start", {method: "POST", json: {count: n}}); renderTraining(); } catch (e) { toast(e.message); } };
+      rc.append(h("div", {class: "imp-actions"},
+        ...[[25, "Add 25"], [100, "Add 100"], [left, `Add all (${left})`]].filter(([n], i) => i === 2 || n < left).map(([n, l]) =>
+          h("button", {class: n === 25 ? "primary" : null, disabled: !ready ? true : null, onclick: add(n)}, l)),
+        R.done ? h("button", {class: "danger", onclick: async () => { if (confirm("Delete all downloaded reference songs?")) { await api("/api/reference", {method: "DELETE"}); renderTraining(); } }}, "Remove") : null));
+      if (R.failed) rc.append(h("p", {class: "hint", text: `${R.failed} skipped (no matching recording, or a different version than the one charted).`}));
+    }
+    if (R.recent && R.recent.length) {
+      rc.append(h("ul", {class: "imp-items"}, R.recent.slice(0, 5).map(it => h("li", {class: it.status === "done" ? "st-done" : "st-failed"},
+        h("span", {class: "st-icon", text: it.status === "done" ? "✓" : "✕"}),
+        h("div", {class: "li-main"}, h("div", {class: "imp-title", text: `${it.title} · ${it.artist}`}),
+          it.error ? h("div", {class: "imp-err", text: it.error}) : null)))));
+    }
+    box.append(rc);
+    if (R.running) trainTimer = setTimeout(() => { if (!$("#libScreen").hidden && S.tab === "training") renderTraining(); }, 3000);
+  }
+
   // learn
   const job = tr.job, L = tr.learned;
+  const usableAll = usable + (R ? R.done : 0);
   const card = h("div", {class: "imp-card"}, h("div", {class: "tg-title", text: "Learn from your charts"}));
   if (job.running) {
     card.append(h("p", {class: "hint", text: "Learning… you can keep using the app."}),
@@ -1027,9 +1064,9 @@ async function renderTraining() {
   } else {
     card.append(h("p", {class: "hint", text: "Learns your progressions, corrects the chord types the models get wrong on your music, and tunes the decoder. Then it checks itself on songs it didn't train on."}),
       h("div", {class: "imp-actions"},
-        h("button", {class: "primary", disabled: usable < 3 || !ready ? true : null, onclick: async () => {
+        h("button", {class: "primary", disabled: usableAll < 3 || !ready ? true : null, onclick: async () => {
           try { await api("/api/training/learn", {method: "POST"}); renderTraining(); } catch (e) { toast(e.message); } }},
-          usable < 3 ? `Learn (need ${3 - usable} more)` : "Learn from my verified charts"),
+          usableAll < 3 ? `Learn (need ${3 - usableAll} more)` : R && R.done ? "Learn from my charts + reference songs" : "Learn from my verified charts"),
         L ? h("button", {class: "danger", onclick: async () => { if (confirm("Forget everything learned and go back to the stock models?")) { await api("/api/training/reset", {method: "POST"}); renderTraining(); } }}, "Reset") : null));
     if (job.error) card.append(h("p", {class: "imp-err", text: job.error}));
   }
@@ -1037,7 +1074,8 @@ async function renderTraining() {
     const r = L.report, hb = r.heldout_before, ha = r.heldout_after;
     const before = hb || r.before_all, after = ha || r.after_all;
     const rows = [["Chords (root + type family)", "chord"], ["Exact chord type", "exact"], ["Root", "root"],
-                  ["Bass / slash", "bass"], ["The “1” (downbeats)", "downbeat"], ["Key", "key"]];
+                  ["Bass / slash", "bass"], ["The “1” (downbeats)", "downbeat"], ["Key (incl. key changes)", "key"],
+                  ["Feel (straight / 12/8 / 3/4)", "meter"]];
     card.append(h("div", {class: "tg-title", text: `Last trained ${L.created} on ${L.trained_on} songs`}),
       h("table", {class: "report"}, h("tr", {}, h("th", {}, ""), h("th", {}, "Before"), h("th", {}, "After")),
         rows.filter(([, k]) => before[k] !== undefined).map(([label, k]) => {
@@ -1045,7 +1083,8 @@ async function renderTraining() {
           return h("tr", {}, h("td", {}, label), h("td", {}, pct(before[k])),
             h("td", {class: d > 0.005 ? "up" : d < -0.005 ? "down" : null}, pct(after[k])));
         })),
-      h("p", {class: "hint", text: hb ? "Scored on songs held out of training (cross-validated), so these are honest numbers."
+      h("p", {class: "hint", text: hb ? (r.own >= 5 ? "Scored on your own songs, each held out of its own training (cross-validated), so these are honest numbers."
+          : "Scored on held-out songs (cross-validated). Until you have 5 verified charts of your own, most of these are reference songs.")
         : "Scored on the training songs themselves, which flatters it. With 5+ verified songs it also tests on held-out songs."}));
   }
   box.append(card);

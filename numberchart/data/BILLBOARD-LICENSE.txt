@@ -1,0 +1,12 @@
+McGill Billboard chord annotations, version 2.0
+J. A. Burgoyne, J. Wild, and I. Fujinaga, "An Expert Ground Truth Set for Audio Chord Recognition
+and Music Analysis," Proceedings of the 12th International Society for Music Information Retrieval
+Conference (ISMIR 2011), Miami, FL, pp. 633-38.
+https://ddmal.music.mcgill.ca/research/The_McGill_Billboard_Project_(Chord_Analysis_Dataset)/
+
+The annotations are released under CC0 1.0 (public domain dedication):
+https://creativecommons.org/publicdomain/zero/1.0/
+
+billboard.json.gz holds the salami_chords.txt annotation files, the chart dates from
+billboard-2.0-index.csv, and Spotify track matches from the community mirror at
+https://github.com/boomerr1/The-McGill-Billboard-Project. No audio is included.

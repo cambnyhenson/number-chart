@@ -9,3 +9,4 @@ library/
 dist/
 features.npz
 *.pt
+reference/

@@ -120,7 +120,25 @@ or under-call on your music, and the decoder's settings. With 5 or more songs, i
 after on songs held out of training, so the numbers are honest. Unverified AI charts get a **Re-chart with what it
 learned** option, which takes seconds because the models' output is cached per song in `features.npz`.
 
-From the command line: `python tests/make_dataset.py /tmp/ds 10` builds a synthetic verified library to try it on.
+**Key changes and 12/8.** The AI engine marks key changes (a new line in the new key, numbered in that key) and
+tells straight time from 12/8 and 6/8 feel, including when the beat tracker counts eighth notes. Key changes are
+judged bar by bar against every key, with a cost for changing that's lower for the usual moves (in the Billboard
+songs: up a half step 39%, up a whole step 25%, up a 4th or 5th only 5%). A detour to the 4 or 5 that comes back
+home is treated as a bridge leaning there, not a key change.
+
+**Reference songs.** In the Training tab, **Add 25 / 100 / all** pulls in expert charts from the
+[McGill Billboard](https://ddmal.music.mcgill.ca/research/The_McGill_Billboard_Project_(Chord_Analysis_Dataset)/)
+set (about 740 Hot 100 songs, 1958–1991, CC0; bundled in `numberchart/data`). For each one the app finds a YouTube
+upload whose length matches the charted recording, runs the models, and searches offsets and speeds (±30 s, ±5%)
+for the best fit of chart to audio. If the model's chords and the chart's don't line up (a re-recording, a
+live take, another edit), the song is skipped. It keeps only the chart and the features (about 0.3 MB a song,
+in `reference/` next to `library/`); the audio is deleted. Songs with key changes or odd meters go first. When
+you train, your own verified charts count for at least half, and the held-out score is on your songs once you
+have 5. Your imports always run first; reference songs wait.
+
+From the command line: `python tests/make_dataset.py /tmp/ds 10` builds a synthetic verified library to try it on,
+and `python tests/render_chart.py 0399 out.wav 2.5 1.02` renders a Billboard chart (here Elvis, "One Night")
+to synthetic audio, shifted and sped up, to test alignment.
 
 Licenses: Beat This (MIT, code and weights), Demucs (MIT code; pretrained weights may carry research-only
 terms), BTC (MIT code, vendored in `numberchart/vendor/btc`; its weights are shared for non-commercial use).

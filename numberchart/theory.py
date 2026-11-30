@@ -39,6 +39,7 @@ QUALITIES = {
     "7b9":   ([0, 4, 7, 10, 1],   "7b9",   "7b9",    None),
     "7#9":   ([0, 4, 7, 10, 3],   "7#9",   "7#9",    None),
     "alt":   ([0, 4, 10, 1, 3],   "7alt",  "7alt",   None),
+    "5":     ([0, 7],             "5",     "5",      None),   # power chord / no 3rd
 }
 QUALITY_LIST = [q for q, v in QUALITIES.items() if v[3] is not None]  # detection vocabulary
 

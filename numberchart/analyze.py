@@ -100,6 +100,10 @@ def _detect_key(labels, chords, beat_chroma, active):
     first = next((labels[i] for i in range(len(labels)) if active[i]), None)
     last = next((labels[i] for i in reversed(range(len(labels))) if active[i]), None)
 
+    # blues / rock'n'roll: when most chords are dominant 7ths, a 1 7 and a 4 7 are at home in the key
+    dom = sum(d for lab, d in dur.items() if chords[lab][1] in ("7", "9", "13")) / total
+    bluesy = dom > 0.35
+
     best, best_score = None, -1e9
     for tonic in range(12):
         for mode in ("major", "minor"):
@@ -110,6 +114,8 @@ def _detect_key(labels, chords, beat_chroma, active):
                 root, q = chords[lab]
                 iv = (root - major_tonic) % 12
                 if iv in DIATONIC_MAJOR and q in DIATONIC_MAJOR[iv]:
+                    fit += d
+                elif bluesy and q in ("7", "9", "13") and iv in (0, 5):
                     fit += d
                 elif iv == 10 and q == "maj":  # bVII (mixolydian / rock)
                     fit += 0.5 * d

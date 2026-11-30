@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from numberchart import engine
 from numberchart.chart import blank_chart
 from numberchart.imports import ImportManager
+from numberchart.reference import ReferenceManager
 from numberchart.sources import SourceError
 
 ROOT = Path(__file__).parent
@@ -224,6 +225,14 @@ def import_set(payload: dict = Body(...)):
 IMPORTS = ImportManager(LIB, _new_dir, SETS_LOCK, _read_sets, _write_sets)
 
 
+def _imports_busy() -> bool:
+    from numberchart.imports import ACTIVE
+    return any(it["status"] in ACTIVE for job in IMPORTS.list() for it in job["items"])
+
+
+REFS = ReferenceManager(LIB, lambda: engine.settings(LIB)["stems"], busy=_imports_busy)
+
+
 @app.post("/api/imports")
 def create_import(payload: dict = Body(...)):
     try:
@@ -301,7 +310,7 @@ def training_status():
                 charts.append({"id": d.name, "title": c["title"], "has_audio": _audio(d) is not None,
                                "has_features": (d / "features.npz").exists()})
     learned = engine.learned(LIB)
-    return {"verified": sorted(charts, key=lambda c: c["title"].lower()),
+    return {"verified": sorted(charts, key=lambda c: c["title"].lower()), "reference": REFS.status(),
             "learned": {k: learned.get(k) for k in ("report", "trained_on", "created", "params")} if learned else None,
             "job": {**TRAIN, "log": TRAIN["log"][-12:]}}
 
@@ -320,7 +329,8 @@ def training_learn():
                 log(f"Skipped “{title}”: {why}")
             if len(songs) < 3:
                 raise RuntimeError(f"Need at least 3 verified songs with audio (have {len(songs)}).")
-            log(f"Learning from {len(songs)} verified songs…")
+            nref = sum(1 for s in songs if s.get("reference"))
+            log(f"Learning from {len(songs) - nref} of your charts" + (f" + {nref} reference songs…" if nref else "…"))
             learned = learn.train(songs, log=log)
             (LIB / "learned.json").write_text(json.dumps(learned))
             log("Done.")
@@ -333,6 +343,31 @@ def training_learn():
     TRAIN.update(running=True, log=[], error=None, started=time.time())
     threading.Thread(target=run, daemon=True).start()
     return {"ok": True}
+
+
+@app.get("/api/reference")
+def reference_status():
+    return REFS.status()
+
+
+@app.post("/api/reference/start")
+def reference_start(payload: dict = Body(default={})):
+    if not engine.pro_ready():
+        raise HTTPException(409, "Reference songs need the AI models (the Mac app has them).")
+    REFS.start(int(payload.get("count") or 25))
+    return REFS.status()
+
+
+@app.post("/api/reference/stop")
+def reference_stop():
+    REFS.stop()
+    return REFS.status()
+
+
+@app.delete("/api/reference")
+def reference_delete():
+    REFS.remove_all()
+    return REFS.status()
 
 
 @app.post("/api/training/reset")

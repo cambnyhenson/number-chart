@@ -113,8 +113,26 @@ def guess_section_names(lines) -> dict:
     return names
 
 
+def _split_key_changes(lines):
+    """A key change starts its own line, and the line carries the new key."""
+    out = []
+    for ln in lines:
+        cur = {"label": ln["label"], "bars": []}
+        for b in ln["bars"]:
+            k = b.pop("key", None)
+            if k is not None:
+                if cur["bars"]:
+                    out.append(cur)
+                    cur = {"label": ln["label"], "bars": []}
+                cur["key"] = k
+            cur["bars"].append(b)
+        if cur["bars"]:
+            out.append(cur)
+    return out
+
+
 def make_chart(analysis: dict, title: str, source_file: str = "") -> dict:
-    lines = build_lines(analysis["bars"])
+    lines = _split_key_changes(build_lines(analysis["bars"]))
     return {
         "version": 1,
         "title": title,
@@ -125,6 +143,7 @@ def make_chart(analysis: dict, title: str, source_file: str = "") -> dict:
         "detected_key": analysis["key"],
         "tempo": analysis["tempo"],
         "beats_per_bar": analysis["beats_per_bar"],
+        "meter": analysis.get("meter") or f"{analysis['beats_per_bar']}/4",
         "duration": analysis["duration"],
         "sections": guess_section_names(lines),  # phrase label -> display name
         "lines": lines,
@@ -174,7 +193,7 @@ def render_text(chart: dict, letters: bool = False) -> str:
     key = chart["key"]
     out = [chart["title"],
            f"Key: {key_name(key)}   Tempo: {round(chart['tempo'])}   "
-           f"{chart['beats_per_bar']}/4", ""]
+           f"{chart.get('meter') or str(chart['beats_per_bar']) + '/4'}", ""]
     lines = chart["lines"]
     i = 0
     prev_label = None
